@@ -16,4 +16,8 @@
         <ProjectReference Include="..\..\src\Xmf2.NavigationGraph.Core\Xmf2.NavigationGraph.Core.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="..\..\src\Xmf2.NavigationGraph.Droid\FragmentTransactionPlanner.cs" Link="Droid\FragmentTransactionPlanner.cs" />
+    </ItemGroup>
+
 </Project>
