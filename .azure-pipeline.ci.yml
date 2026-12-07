@@ -39,6 +39,13 @@ steps:
       projects: 'Xmf2.NavigationGraph.sln'
       arguments: '--configuration Release --no-restore'
 
+  - task: DotNetCoreCLI@2
+    displayName: Test
+    inputs:
+      command: 'test'
+      projects: 'tests/**/*.Tests.csproj'
+      arguments: '--configuration Release --no-build'
+
   - task: NuGetToolInstaller@1
     displayName: Use NuGet 6
     inputs:
