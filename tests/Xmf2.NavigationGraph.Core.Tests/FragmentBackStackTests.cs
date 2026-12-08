@@ -168,6 +168,27 @@ public class FragmentBackStackTests
 		}
 	}
 
+	//a transaction committed after onSaveInstanceState is not in the saved state: the recreated activity does not restore its fragment, whose .NET peer was disposed with the old activity
+	[Fact]
+	public void B10_TopScreenLostByTheRecreatedActivity_IsCreatedAgainInsteadOfReusingTheDisposedOne()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste");
+		host.Manager.SaveState();
+		string lost = host.Navigate(0, "Fiche")[0];
+		host.Manager.RecreateFromSavedState();
+		string detail = host.Navigate(0, "Detail")[0];
+		AssertNoProblem(host);
+
+		host.Navigate(1);
+		AssertOperations(host, (FragmentOperationKind.Remove, detail), (FragmentOperationKind.Recreate, lost));
+		AssertBoundedToStack(host);
+
+		host.Navigate(1);
+		AssertOperations(host, (FragmentOperationKind.Remove, lost), (FragmentOperationKind.Attach, screens[1]));
+		AssertBoundedToStack(host);
+	}
+
 	private static void AssertBoundedToStack(FragmentHostModel host)
 	{
 		AssertNoProblem(host);

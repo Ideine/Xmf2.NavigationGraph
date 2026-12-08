@@ -48,7 +48,7 @@ public sealed class FragmentHostModel
 
 		if (applied)
 		{
-			LastOperations = FragmentTransactionPlanner.Plan(kept, popped, pushed, Manager.IsManaged);
+			LastOperations = FragmentTransactionPlanner.Plan(kept, popped, pushed, Manager.IsManaged, Manager.IsDisposed);
 			Manager.Apply(LastOperations);
 		}
 

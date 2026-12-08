@@ -205,16 +205,14 @@ namespace Xmf2.NavigationGraph.Droid
 						_innerStacks.Add(top);
 					}
 
-					var fragment = fragmentViewFactory.Creator();
+					var fragmentInnerStack = new FragmentInnerStack<TViewModel>(this, activityHost, fragmentViewFactory.Creator, pushInformation.Instance.ToString());
 
 					//we set screeninformation to the fragment can retrieve its viewmodel
-					if (fragment is IScreenView screenView)
+					if (fragmentInnerStack.Fragment is IScreenView)
 					{
-						screenView.ScreenRoute = pushInformation.Instance.ToString();
 						_viewModelLocatorService.AddViewModel(pushInformation.Instance.ToString(), pushInformation.Instance.ViewModelInstance);
 					}
 
-					var fragmentInnerStack = new FragmentInnerStack<TViewModel>(this, activityHost, fragment);
 					pushOperations.Add(new FragmentPushOperation<TViewModel>(activityHost)
 					{
 						FragmentStacksToPush =
@@ -380,7 +378,7 @@ namespace Xmf2.NavigationGraph.Droid
 				kept = activityTop?.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().ToList() ?? new List<FragmentInnerStack<TViewModel>>();
 			}
 
-			List<FragmentOperation<FragmentInnerStack<TViewModel>>> operations = FragmentTransactionPlanner.Plan(kept, fragmentListToPop, normalFragmentToPush, x => IsManagedBy(fragmentManager, x));
+			List<FragmentOperation<FragmentInnerStack<TViewModel>>> operations = FragmentTransactionPlanner.Plan(kept, fragmentListToPop, normalFragmentToPush, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDisposed);
 			if (operations.Count > 0)
 			{
 				FragmentTransaction transaction = fragmentManager.BeginTransaction();
@@ -399,6 +397,10 @@ namespace Xmf2.NavigationGraph.Droid
 							transaction = transaction.Attach(Resolve(fragmentManager, fragmentStack));
 							break;
 						case FragmentOperationKind.Replace:
+							transaction = transaction.Replace(fragmentActivity.FragmentContainerId, fragmentStack.Fragment, fragmentStack.FragmentTag);
+							break;
+						case FragmentOperationKind.Recreate:
+							fragmentStack.RecreateFragment();
 							transaction = transaction.Replace(fragmentActivity.FragmentContainerId, fragmentStack.Fragment, fragmentStack.FragmentTag);
 							break;
 					}
@@ -428,15 +430,14 @@ namespace Xmf2.NavigationGraph.Droid
 				return true;
 			}
 
-			Fragment fragment = fragmentStack.Fragment;
-			if (fragment.Handle == IntPtr.Zero)
+			if (fragmentStack.IsFragmentDisposed)
 			{
 				return false;
 			}
 
 			//a fragment whose transaction is still pending is not found by tag yet: only the deprecated getter is already set once it is placed in a transaction
 #pragma warning disable CS0618
-			return fragmentManager.Equals(fragment.FragmentManager);
+			return fragmentManager.Equals(fragmentStack.Fragment.FragmentManager);
 #pragma warning restore CS0618
 		}
 

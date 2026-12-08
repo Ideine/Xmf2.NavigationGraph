@@ -10,6 +10,8 @@ public sealed class FakeFragmentManager
 	private readonly Dictionary<string, bool> _attachedByFragment = new();
 	private readonly List<string> _attachOrder = new();
 	private readonly HashSet<string> _destroyed = new();
+	private Dictionary<string, bool> _savedAttachedByFragment = new();
+	private List<string> _savedAttachOrder = new();
 
 	public List<string> Problems { get; } = new();
 
@@ -20,6 +22,30 @@ public sealed class FakeFragmentManager
 	public int SavedFragmentCount => _attachedByFragment.Count;
 
 	public bool IsManaged(string fragment) => _attachedByFragment.ContainsKey(fragment);
+
+	public bool IsDisposed(string fragment) => _destroyed.Contains(fragment);
+
+	public void SaveState()
+	{
+		_savedAttachedByFragment = new Dictionary<string, bool>(_attachedByFragment);
+		_savedAttachOrder = new List<string>(_attachOrder);
+	}
+
+	//every fragment of the destroyed activity is disposed; only the saved ones come back, as new instances found by their tag
+	public void RecreateFromSavedState()
+	{
+		_destroyed.UnionWith(_attachedByFragment.Keys);
+		_attachedByFragment.Clear();
+		_attachOrder.Clear();
+
+		foreach ((string fragment, bool attached) in _savedAttachedByFragment)
+		{
+			_attachedByFragment[fragment] = attached;
+			_destroyed.Remove(fragment);
+		}
+
+		_attachOrder.AddRange(_savedAttachOrder);
+	}
 
 	internal void Apply(IEnumerable<FragmentOperation<string>> operations)
 	{
@@ -51,6 +77,14 @@ public sealed class FakeFragmentManager
 					}
 
 					break;
+				case FragmentOperationKind.Recreate:
+					if (!_destroyed.Remove(fragment))
+					{
+						Problems.Add($"{operation}: the fragment is still alive, a second instance would get its tag");
+						break;
+					}
+
+					goto case FragmentOperationKind.Replace;
 				case FragmentOperationKind.Replace:
 					if (_destroyed.Contains(fragment))
 					{
