@@ -384,7 +384,8 @@ namespace Xmf2.NavigationGraph.Droid
 			{
 				foreach (DialogFragmentInnerStack<TViewModel> dialogFragment in dialogFragmentToPush)
 				{
-					dialogFragment.Fragment.Show(appCompatActivity.SupportFragmentManager, dialogFragment.FragmentTag);
+					//DialogFragment.Show commits without allowing a state loss: it throws once the activity has saved its state
+					appCompatActivity.SupportFragmentManager.BeginTransaction().Add(dialogFragment.Fragment, dialogFragment.FragmentTag).CommitAllowingStateLoss();
 				}
 			}
 		}
