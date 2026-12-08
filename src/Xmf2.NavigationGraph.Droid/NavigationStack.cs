@@ -337,11 +337,11 @@ namespace Xmf2.NavigationGraph.Droid
 
 		internal static void UpdateFragments(NavigationStack<TViewModel> navigationStack, AppCompatActivity appCompatActivity, List<IFragmentInnerStack> fragmentsToPop, List<IFragmentInnerStack> fragmentsToPush, IFragmentActivity fragmentActivity)
 		{
-			FragmentTransaction transaction = null;
+			FragmentManager fragmentManager = appCompatActivity.SupportFragmentManager;
 
 			var dialogFragmentToPush = fragmentsToPush?.Where(x => x is DialogFragmentInnerStack<TViewModel>).Cast<DialogFragmentInnerStack<TViewModel>>().ToList();
-			var normalFragmentToPush = fragmentsToPush?.Where(x => x is FragmentInnerStack<TViewModel>).ToList();
-			List<FragmentInnerStack<TViewModel>> fragmentListToPop = null;
+			var normalFragmentToPush = fragmentsToPush?.OfType<FragmentInnerStack<TViewModel>>().ToList() ?? new List<FragmentInnerStack<TViewModel>>();
+			List<FragmentInnerStack<TViewModel>> fragmentListToPop = new();
 
 			if (fragmentsToPop != null)
 			{
@@ -353,33 +353,20 @@ namespace Xmf2.NavigationGraph.Droid
 					}
 					else if (fragmentStack is FragmentInnerStack<TViewModel> fragmentInnerStack)
 					{
-						fragmentListToPop ??= new List<FragmentInnerStack<TViewModel>>(fragmentsToPop.Count);
 						fragmentListToPop.Add(fragmentInnerStack);
 					}
 				}
-
-				if (fragmentListToPop != null)
-				{
-					transaction = appCompatActivity.SupportFragmentManager.BeginTransaction();
-					foreach (FragmentInnerStack<TViewModel> fragmentStack in fragmentListToPop)
-					{
-						transaction = transaction.Remove(fragmentStack.Fragment);
-					}
-				}
 			}
 
-			if (normalFragmentToPush != null && normalFragmentToPush.Count > 0 && fragmentActivity != null)
+			List<FragmentInnerStack<TViewModel>> kept;
+			if (normalFragmentToPush.Count > 0 && fragmentActivity != null)
 			{
-				foreach (IFragmentInnerStack fragmentStack in normalFragmentToPush)
-				{
-					transaction ??= appCompatActivity.SupportFragmentManager.BeginTransaction();
-
-					transaction.AddToBackStack(fragmentStack.FragmentTag);
-					transaction = transaction.Replace(fragmentActivity.FragmentContainerId, fragmentStack.Fragment, fragmentStack.FragmentTag);
-				}
+				kept = normalFragmentToPush[0].FragmentHost.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().Where(x => !normalFragmentToPush.Contains(x)).ToList();
 			}
-			else if (transaction != null)
+			else
 			{
+				normalFragmentToPush.Clear();
+
 				ActivityInnerStack<TViewModel> activityTop;
 				if (dialogFragmentToPush != null && dialogFragmentToPush.Count > 0)
 				{
@@ -390,13 +377,35 @@ namespace Xmf2.NavigationGraph.Droid
 					activityTop = navigationStack.Top as ActivityInnerStack<TViewModel>;
 				}
 
-				if (activityTop != null && activityTop.FragmentStack.Count > 0 && activityTop.FragmentStack[^1] is FragmentInnerStack<TViewModel> fragmentInnerStack)
-				{
-					transaction = transaction.Replace(fragmentActivity.FragmentContainerId, fragmentInnerStack.Fragment, fragmentInnerStack.FragmentTag);
-				}
+				kept = activityTop?.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().ToList() ?? new List<FragmentInnerStack<TViewModel>>();
 			}
 
-			transaction?.CommitAllowingStateLoss();
+			List<FragmentOperation<FragmentInnerStack<TViewModel>>> operations = FragmentTransactionPlanner.Plan(kept, fragmentListToPop, normalFragmentToPush, x => IsManagedBy(fragmentManager, x));
+			if (operations.Count > 0)
+			{
+				FragmentTransaction transaction = fragmentManager.BeginTransaction();
+				foreach (FragmentOperation<FragmentInnerStack<TViewModel>> operation in operations)
+				{
+					FragmentInnerStack<TViewModel> fragmentStack = operation.Fragment;
+					switch (operation.Kind)
+					{
+						case FragmentOperationKind.Remove:
+							transaction = transaction.Remove(Resolve(fragmentManager, fragmentStack));
+							break;
+						case FragmentOperationKind.Detach:
+							transaction = transaction.Detach(Resolve(fragmentManager, fragmentStack));
+							break;
+						case FragmentOperationKind.Attach:
+							transaction = transaction.Attach(Resolve(fragmentManager, fragmentStack));
+							break;
+						case FragmentOperationKind.Replace:
+							transaction = transaction.Replace(fragmentActivity.FragmentContainerId, fragmentStack.Fragment, fragmentStack.FragmentTag);
+							break;
+					}
+				}
+
+				transaction.CommitAllowingStateLoss();
+			}
 
 			if (dialogFragmentToPush != null && dialogFragmentToPush.Count > 0)
 			{
@@ -405,6 +414,30 @@ namespace Xmf2.NavigationGraph.Droid
 					dialogFragment.Fragment.Show(appCompatActivity.SupportFragmentManager, dialogFragment.FragmentTag);
 				}
 			}
+		}
+
+		private static Fragment Resolve(FragmentManager fragmentManager, FragmentInnerStack<TViewModel> fragmentStack)
+		{
+			return fragmentManager.FindFragmentByTag(fragmentStack.FragmentTag) ?? fragmentStack.Fragment;
+		}
+
+		private static bool IsManagedBy(FragmentManager fragmentManager, FragmentInnerStack<TViewModel> fragmentStack)
+		{
+			if (fragmentManager.FindFragmentByTag(fragmentStack.FragmentTag) != null)
+			{
+				return true;
+			}
+
+			Fragment fragment = fragmentStack.Fragment;
+			if (fragment.Handle == IntPtr.Zero)
+			{
+				return false;
+			}
+
+			//a fragment whose transaction is still pending is not found by tag yet: only the deprecated getter is already set once it is placed in a transaction
+#pragma warning disable CS0618
+			return fragmentManager.Equals(fragment.FragmentManager);
+#pragma warning restore CS0618
 		}
 
 		public void ReplaceDisposedFragment(Fragment fragment)

@@ -1,0 +1,191 @@
+using System;
+using System.Linq;
+using Xmf2.NavigationGraph.Core.Tests.Helpers;
+using Xmf2.NavigationGraph.Droid;
+using Xunit;
+
+namespace Xmf2.NavigationGraph.Core.Tests;
+
+//Android saves every fragment its manager keeps: kept fragments must stay bounded to the displayed stack (TransactionTooLargeException at onStop otherwise)
+public class FragmentBackStackTests
+{
+	[Fact]
+	public void B1_SixtyScreensOpenedAndClosed_KeepOnlyTheDisplayedStack()
+	{
+		FragmentHostModel host = new();
+		host.Navigate(0, "Home");
+
+		for (int i = 0 ; i < 60 ; i++)
+		{
+			host.Navigate(0, "Detail");
+			AssertBoundedToStack(host);
+			host.Navigate(1);
+			AssertBoundedToStack(host);
+			host.Navigate(0, "Liste");
+			host.Navigate(1, "Fiche");
+			AssertBoundedToStack(host);
+			host.Navigate(1);
+			AssertBoundedToStack(host);
+		}
+
+		Assert.Equal(1, host.Manager.SavedFragmentCount);
+	}
+
+	[Fact]
+	public void B2_SixtyScreensDeep_KeepEveryDisplayedScreenAndBackShowsThemAgain()
+	{
+		FragmentHostModel host = new();
+		host.Navigate(0, "Home");
+		for (int i = 0 ; i < 60 ; i++)
+		{
+			host.Navigate(0, "Detail");
+			AssertBoundedToStack(host);
+		}
+
+		Assert.Equal(61, host.Manager.SavedFragmentCount);
+
+		while (host.Stack.Count > 1)
+		{
+			string previous = host.Stack[^2];
+			host.Navigate(1);
+			Assert.Equal(FragmentOperationKind.Attach, host.LastOperations[^1].Kind);
+			Assert.Equal(previous, host.LastOperations[^1].Fragment);
+			AssertBoundedToStack(host);
+		}
+	}
+
+	[Fact]
+	public void B3_Push_DetachesTheCoveredScreenInsteadOfDestroyingIt()
+	{
+		FragmentHostModel host = new();
+		string home = host.Navigate(0, "Home")[0];
+		string detail = host.Navigate(0, "Detail")[0];
+
+		AssertOperations(host, (FragmentOperationKind.Detach, home), (FragmentOperationKind.Replace, detail));
+		AssertBoundedToStack(host);
+	}
+
+	[Fact]
+	public void B4_Pop_RemovesTheTopAndReattachesThePreviousScreen()
+	{
+		FragmentHostModel host = new();
+		string home = host.Navigate(0, "Home")[0];
+		string detail = host.Navigate(0, "Detail")[0];
+		host.Navigate(1);
+
+		AssertOperations(host, (FragmentOperationKind.Remove, detail), (FragmentOperationKind.Attach, home));
+		AssertBoundedToStack(host);
+	}
+
+	[Fact]
+	public void B5_SeveralScreensPushedAtOnce_KeepTheIntermediateOnesDetached()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste", "Fiche");
+
+		AssertOperations(host,
+			(FragmentOperationKind.Replace, screens[0]), (FragmentOperationKind.Detach, screens[0]),
+			(FragmentOperationKind.Replace, screens[1]), (FragmentOperationKind.Detach, screens[1]),
+			(FragmentOperationKind.Replace, screens[2]));
+		AssertBoundedToStack(host);
+
+		host.Navigate(1);
+		AssertOperations(host, (FragmentOperationKind.Remove, screens[2]), (FragmentOperationKind.Attach, screens[1]));
+		host.Navigate(1);
+		AssertOperations(host, (FragmentOperationKind.Remove, screens[1]), (FragmentOperationKind.Attach, screens[0]));
+		AssertBoundedToStack(host);
+	}
+
+	[Fact]
+	public void B6_PopAndPushMerged_SwapsTheTopScreen()
+	{
+		FragmentHostModel host = new();
+		host.Navigate(0, "Home", "Liste");
+		host.Navigate(1, "Fiche");
+
+		AssertBoundedToStack(host);
+		Assert.Equal(2, host.Manager.SavedFragmentCount);
+	}
+
+	[Fact]
+	public void B7_WholeStackReplaced_RemovesEveryPreviousScreen()
+	{
+		FragmentHostModel host = new();
+		host.Navigate(0, "Home", "Liste", "Fiche", "Detail");
+		host.Navigate(4, "Accueil");
+
+		AssertBoundedToStack(host);
+		Assert.Equal(1, host.Manager.SavedFragmentCount);
+	}
+
+	[Fact]
+	public void B8_ScreenPushedWhileTheHostWasNotTheCurrentActivity_IsAddedWhenItComesBack()
+	{
+		FragmentHostModel host = new();
+		host.Navigate(0, "Home", "Liste");
+		string missed = host.PushWithoutTransaction("Fiche");
+		host.Navigate(0, "Detail");
+		AssertNoProblem(host);
+
+		host.Navigate(1);
+		Assert.Equal((FragmentOperationKind.Replace, missed), (host.LastOperations[^1].Kind, host.LastOperations[^1].Fragment));
+		AssertBoundedToStack(host);
+
+		host.Navigate(1);
+		host.Navigate(1);
+		AssertBoundedToStack(host);
+	}
+
+	[Theory]
+	[InlineData(1)]
+	[InlineData(2)]
+	[InlineData(3)]
+	[InlineData(4)]
+	[InlineData(5)]
+	public void B9_RandomNavigations_NeverLeakNorReuseADestroyedScreen(int seed)
+	{
+		Random random = new(seed);
+		FragmentHostModel host = new();
+		host.Navigate(0, "Home");
+
+		for (int step = 0 ; step < 2_000 ; step++)
+		{
+			int popCount = random.Next(0, Math.Min(host.Stack.Count, 4));
+			int pushCount = random.Next(popCount == host.Stack.Count ? 1 : 0, 4);
+			string[] screens = Enumerable.Range(0, pushCount).Select(x => $"S{step}.{x}").ToArray();
+
+			if (popCount == 0 && pushCount == 1 && random.Next(10) == 0)
+			{
+				host.PushWithoutTransaction(screens[0]);
+			}
+			else
+			{
+				host.Navigate(popCount, screens);
+			}
+
+			AssertNoProblem(host, $"seed {seed}, step {step}");
+			Assert.True(host.Manager.SavedFragmentCount <= host.Stack.Count);
+		}
+	}
+
+	private static void AssertBoundedToStack(FragmentHostModel host)
+	{
+		AssertNoProblem(host);
+		Assert.Equal(host.Stack.OrderBy(x => x), host.Manager.Managed.OrderBy(x => x));
+		Assert.Equal(new[] { host.Stack[^1] }, host.Manager.Attached);
+	}
+
+	private static void AssertNoProblem(FragmentHostModel host, string context = null)
+	{
+		var problems = host.Problems();
+		if (problems.Count > 0)
+		{
+			Assert.Fail($"{context}{Environment.NewLine}{string.Join(Environment.NewLine, problems)}");
+		}
+	}
+
+	private static void AssertOperations(FragmentHostModel host, params (FragmentOperationKind kind, string fragment)[] expected)
+	{
+		Assert.Equal(expected, host.LastOperations.Select(x => (x.Kind, x.Fragment)));
+	}
+}

@@ -3,7 +3,7 @@
     <metadata>
         <id>Xmf2.NavigationGraph</id>
         <title>Xmf2.NavigationGraph</title>
-        <version>8.0.1</version>
+        <version>8.0.2</version>
         <authors>Ideine, VJubert</authors>
         <owners>Ideine, VJubert</owners>
         <projectUrl>https://github.com/Ideine/Xmf2.NavigationGraph</projectUrl>
@@ -11,7 +11,7 @@
         <repository url="https://github.com/Ideine/Xmf2.NavigationGraph.git" type="git"/>
         <requireLicenseAcceptance>false</requireLicenseAcceptance>
         <description>Ideine tools for route navigation with complex graph</description>
-        <releaseNotes>A navigation whose view model creation fails no longer leaves its never displayed screens in the navigation stack: the stack goes back to the displayed one, so Close() and Close(viewModel) keep working after a screen failed to open</releaseNotes>
+        <releaseNotes>Android: the native fragment back stack is no longer used. A pushed screen detaches the one it covers instead of adding a back stack entry, and a closed screen is really removed, so the fragment manager only keeps the displayed navigation stack and the state saved at onStop no longer grows with every visited screen (TransactionTooLargeException). Back navigation still goes through NavigationGraph (Close); the system back no longer pops fragments by itself.</releaseNotes>
         <copyright>Copyright Ideine 2020</copyright>
         <tags>xmf2 ideine navigationgraph</tags>
         <dependencies>
