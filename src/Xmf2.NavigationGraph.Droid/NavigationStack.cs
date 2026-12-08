@@ -428,9 +428,15 @@ namespace Xmf2.NavigationGraph.Droid
 				return true;
 			}
 
+			Fragment fragment = fragmentStack.Fragment;
+			if (fragment.Handle == IntPtr.Zero)
+			{
+				return false;
+			}
+
 			//a fragment whose transaction is still pending is not found by tag yet: only the deprecated getter is already set once it is placed in a transaction
 #pragma warning disable CS0618
-			return fragmentManager.Equals(fragmentStack.Fragment.FragmentManager);
+			return fragmentManager.Equals(fragment.FragmentManager);
 #pragma warning restore CS0618
 		}
 
