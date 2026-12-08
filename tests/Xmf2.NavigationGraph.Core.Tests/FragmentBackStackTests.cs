@@ -189,6 +189,33 @@ public class FragmentBackStackTests
 		AssertBoundedToStack(host);
 	}
 
+	[Fact]
+	public void B11_ClosedScreenLostByTheRecreatedActivity_IsNotRemovedAgain()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste");
+		host.Manager.SaveState();
+		host.Navigate(0, "Fiche");
+		host.Manager.RecreateFromSavedState();
+
+		host.Navigate(1);
+		AssertBoundedToStack(host);
+		AssertOperations(host, (FragmentOperationKind.Attach, screens[1]));
+	}
+
+	[Fact]
+	public void B12_ScreenClosedBeforeItsPushTransactionRan_IsStillRemoved()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste");
+		string fiche = host.NavigateBeforeTheTransactionRuns(0, "Fiche")[0];
+		host.NavigateBeforeTheTransactionRuns(1);
+		AssertOperations(host, (FragmentOperationKind.Remove, fiche), (FragmentOperationKind.Attach, screens[1]));
+
+		host.Manager.ExecutePendingTransactions();
+		AssertBoundedToStack(host);
+	}
+
 	private static void AssertBoundedToStack(FragmentHostModel host)
 	{
 		AssertNoProblem(host);

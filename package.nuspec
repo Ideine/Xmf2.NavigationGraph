@@ -11,7 +11,7 @@
         <repository url="https://github.com/Ideine/Xmf2.NavigationGraph.git" type="git"/>
         <requireLicenseAcceptance>false</requireLicenseAcceptance>
         <description>Ideine tools for route navigation with complex graph</description>
-        <releaseNotes>Android: when the screen revealed by a back navigation was not restored by the recreated activity (rotation, dark mode, activity destroyed while in background) and its fragment had been disposed, it is now created again from its factory, with the same tag and view model, instead of passing the disposed fragment to the transaction (ObjectDisposedException or blank screen).</releaseNotes>
+        <releaseNotes>Android: after an activity recreation (rotation, dark mode, activity destroyed while in background), a fragment the fragment manager did not restore and whose .NET peer was disposed is never passed to a transaction again. The kept screen revealed by a back navigation is created again from its factory, with the same tag and view model (ObjectDisposedException or blank screen before); a closed screen is only removed when the fragment manager holds it.</releaseNotes>
         <copyright>Copyright Ideine 2020</copyright>
         <tags>xmf2 ideine navigationgraph</tags>
         <dependencies>

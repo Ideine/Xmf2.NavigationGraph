@@ -35,7 +35,10 @@ namespace Xmf2.NavigationGraph.Droid
 
 			foreach (TFragment fragment in popped)
 			{
-				operations.Add(new FragmentOperation<TFragment>(FragmentOperationKind.Remove, fragment));
+				if (isManaged(fragment))
+				{
+					operations.Add(new FragmentOperation<TFragment>(FragmentOperationKind.Remove, fragment));
+				}
 			}
 
 			if (pushed.Count > 0)

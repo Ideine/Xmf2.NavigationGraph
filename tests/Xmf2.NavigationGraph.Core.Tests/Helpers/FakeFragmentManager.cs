@@ -12,6 +12,8 @@ public sealed class FakeFragmentManager
 	private readonly HashSet<string> _destroyed = new();
 	private Dictionary<string, bool> _savedAttachedByFragment = new();
 	private List<string> _savedAttachOrder = new();
+	private readonly List<List<FragmentOperation<string>>> _pendingTransactions = new();
+	private readonly HashSet<string> _placedByPendingTransaction = new();
 
 	public List<string> Problems { get; } = new();
 
@@ -21,7 +23,8 @@ public sealed class FakeFragmentManager
 
 	public int SavedFragmentCount => _attachedByFragment.Count;
 
-	public bool IsManaged(string fragment) => _attachedByFragment.ContainsKey(fragment);
+	//androidx gives a fragment its manager as soon as it is placed in a transaction, before the transaction runs
+	public bool IsManaged(string fragment) => _attachedByFragment.ContainsKey(fragment) || _placedByPendingTransaction.Contains(fragment);
 
 	public bool IsDisposed(string fragment) => _destroyed.Contains(fragment);
 
@@ -47,6 +50,23 @@ public sealed class FakeFragmentManager
 		_attachOrder.AddRange(_savedAttachOrder);
 	}
 
+	internal void Commit(List<FragmentOperation<string>> operations)
+	{
+		_pendingTransactions.Add(operations);
+		_placedByPendingTransaction.UnionWith(operations.Where(x => x.Kind is FragmentOperationKind.Replace or FragmentOperationKind.Recreate).Select(x => x.Fragment));
+	}
+
+	public void ExecutePendingTransactions()
+	{
+		_placedByPendingTransaction.Clear();
+		foreach (List<FragmentOperation<string>> transaction in _pendingTransactions)
+		{
+			Apply(transaction);
+		}
+
+		_pendingTransactions.Clear();
+	}
+
 	internal void Apply(IEnumerable<FragmentOperation<string>> operations)
 	{
 		foreach (FragmentOperation<string> operation in operations)
@@ -55,6 +75,12 @@ public sealed class FakeFragmentManager
 			switch (operation.Kind)
 			{
 				case FragmentOperationKind.Remove:
+					if (_destroyed.Contains(fragment))
+					{
+						Problems.Add($"{operation}: removes a destroyed, hence disposed, fragment");
+						break;
+					}
+
 					if (_attachedByFragment.Remove(fragment))
 					{
 						_destroyed.Add(fragment);
