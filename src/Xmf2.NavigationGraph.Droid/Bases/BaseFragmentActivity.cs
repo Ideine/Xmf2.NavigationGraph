@@ -29,6 +29,17 @@ namespace Xmf2.NavigationGraph.Droid.Bases
 					deferredNavigationAction.Execute(this);
 				}
 			}
+			else
+			{
+				NavigationStack<TViewModel>.Synchronize(this);
+			}
+		}
+
+		//runs before onStart executes the pending transactions: the host is put back in line with its stack before it is displayed again
+		protected override void OnRestart()
+		{
+			base.OnRestart();
+			NavigationStack<TViewModel>.Synchronize(this);
 		}
 
 		protected override void OnSaveInstanceState(Bundle outState)

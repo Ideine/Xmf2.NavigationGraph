@@ -19,6 +19,8 @@ namespace Xmf2.NavigationGraph.Droid
 		public static TViewModel GetViewModel(string key) => Get<TViewModel>(key);
 		public static IDeferredNavigationAction GetDeferredNavigationAction(string key) => Get<IDeferredNavigationAction>(key);
 
+		internal static IDeferredNavigationAction FindDeferredNavigationAction(string key) => _parameters.TryGetValue(key, out object result) ? result as IDeferredNavigationAction : null;
+
 		private static T Get<T>(string key)
 		{
 			if (_parameters.TryGetValue(key, out object result))

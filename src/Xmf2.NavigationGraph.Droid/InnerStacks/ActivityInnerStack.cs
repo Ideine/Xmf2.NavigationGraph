@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xmf2.NavigationGraph.Core.Interfaces;
+using Xmf2.NavigationGraph.Droid.Interfaces;
 using Xmf2.NavigationGraph.Droid.Operations;
 
 namespace Xmf2.NavigationGraph.Droid.InnerStacks
@@ -15,6 +16,8 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 		public bool ShouldClearHistory { get; }
 
 		public List<InnerStack<TViewModel>> FragmentStack { get; } = new();
+
+		public List<IFragmentInnerStack> DeferredPops { get; } = new();
 
 		public ActivityInnerStack(NavigationStack<TViewModel> navigationStack, Type activityType, bool activityIsOnlyAFragmentContainer, bool shouldClearHistory) : base(navigationStack)
 		{

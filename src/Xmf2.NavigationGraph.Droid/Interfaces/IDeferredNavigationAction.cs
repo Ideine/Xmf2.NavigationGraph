@@ -12,6 +12,8 @@ namespace Xmf2.NavigationGraph.Droid.Interfaces
 	{
 		private readonly Operation _deferredOperation;
 
+		internal Operation Operation => _deferredOperation;
+
 		public DeferredNavigationAction(Operation deferredOperation)
 		{
 			_deferredOperation = deferredOperation;

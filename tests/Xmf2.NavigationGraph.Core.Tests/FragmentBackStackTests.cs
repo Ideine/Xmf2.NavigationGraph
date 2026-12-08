@@ -119,18 +119,18 @@ public class FragmentBackStackTests
 	}
 
 	[Fact]
-	public void B8_ScreenPushedWhileTheHostWasNotTheCurrentActivity_IsAddedWhenItComesBack()
+	public void B8_ScreenPushedWhileTheHostWasNotTheCurrentActivity_IsAddedWhenTheHostComesBack()
 	{
 		FragmentHostModel host = new();
-		host.Navigate(0, "Home", "Liste");
-		string missed = host.PushWithoutTransaction("Fiche");
-		host.Navigate(0, "Detail");
+		string[] screens = host.Navigate(0, "Home", "Liste");
+		string missed = host.NavigateWhileAnotherActivityIsCurrent(0, "Fiche")[0];
 		AssertNoProblem(host);
 
-		host.Navigate(1);
-		Assert.Equal((FragmentOperationKind.Replace, missed), (host.LastOperations[^1].Kind, host.LastOperations[^1].Fragment));
+		host.ReturnToHost();
+		AssertOperations(host, (FragmentOperationKind.Detach, screens[1]), (FragmentOperationKind.Replace, missed));
 		AssertBoundedToStack(host);
 
+		host.Navigate(0, "Detail");
 		host.Navigate(1);
 		host.Navigate(1);
 		AssertBoundedToStack(host);
@@ -156,7 +156,7 @@ public class FragmentBackStackTests
 
 			if (popCount == 0 && pushCount == 1 && random.Next(10) == 0)
 			{
-				host.PushWithoutTransaction(screens[0]);
+				host.NavigateWhileAnotherActivityIsCurrent(0, screens[0]);
 			}
 			else
 			{
@@ -170,18 +170,19 @@ public class FragmentBackStackTests
 
 	//a transaction committed after onSaveInstanceState is not in the saved state: the recreated activity does not restore its fragment, whose .NET peer was disposed with the old activity
 	[Fact]
-	public void B10_TopScreenLostByTheRecreatedActivity_IsCreatedAgainInsteadOfReusingTheDisposedOne()
+	public void B10_ScreenLostUnderTheTopByTheRecreatedActivity_IsCreatedAgainWhenItIsRevealed()
 	{
 		FragmentHostModel host = new();
 		string[] screens = host.Navigate(0, "Home", "Liste");
 		host.Manager.SaveState();
 		string lost = host.Navigate(0, "Fiche")[0];
-		host.Manager.RecreateFromSavedState();
-		string detail = host.Navigate(0, "Detail")[0];
+		string top = host.Navigate(0, "Detail")[0];
+		host.RecreateActivity();
+		AssertOperations(host, (FragmentOperationKind.Detach, screens[1]), (FragmentOperationKind.Recreate, top));
 		AssertNoProblem(host);
 
 		host.Navigate(1);
-		AssertOperations(host, (FragmentOperationKind.Remove, detail), (FragmentOperationKind.Recreate, lost));
+		AssertOperations(host, (FragmentOperationKind.Remove, top), (FragmentOperationKind.Recreate, lost));
 		AssertBoundedToStack(host);
 
 		host.Navigate(1);
@@ -196,11 +197,12 @@ public class FragmentBackStackTests
 		string[] screens = host.Navigate(0, "Home", "Liste");
 		host.Manager.SaveState();
 		host.Navigate(0, "Fiche");
-		host.Manager.RecreateFromSavedState();
+		string top = host.Navigate(0, "Detail")[0];
+		host.RecreateActivity();
 
-		host.Navigate(1);
+		host.Navigate(2);
 		AssertBoundedToStack(host);
-		AssertOperations(host, (FragmentOperationKind.Attach, screens[1]));
+		AssertOperations(host, (FragmentOperationKind.Remove, top), (FragmentOperationKind.Attach, screens[1]));
 	}
 
 	[Fact]
@@ -214,6 +216,46 @@ public class FragmentBackStackTests
 
 		host.Manager.ExecutePendingTransactions();
 		AssertBoundedToStack(host);
+	}
+
+	[Fact]
+	public void B13_TopScreenLostByTheRecreatedActivity_IsDisplayedAgainAtRecreation()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste");
+		host.Manager.SaveState();
+		string lost = host.Navigate(0, "Fiche")[0];
+		host.RecreateActivity();
+
+		AssertBoundedToStack(host);
+		AssertOperations(host, (FragmentOperationKind.Detach, screens[1]), (FragmentOperationKind.Recreate, lost));
+	}
+
+	//Close(2) from an activity pushed over the host: the host fragment manager is only reached once the host comes back
+	[Fact]
+	public void B14_ScreenClosedWhileAnotherActivityIsCurrent_IsRemovedWhenTheHostComesBack()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste");
+		host.NavigateWhileAnotherActivityIsCurrent(1);
+		AssertNoProblem(host);
+
+		host.ReturnToHost();
+		AssertBoundedToStack(host);
+		AssertOperations(host, (FragmentOperationKind.Remove, screens[1]), (FragmentOperationKind.Attach, screens[0]));
+	}
+
+	[Fact]
+	public void B15_ScreenClosedWhileAnotherActivityIsCurrent_IsRemovedWhenTheHostIsRecreated()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste");
+		host.Manager.SaveState();
+		host.NavigateWhileAnotherActivityIsCurrent(1);
+		host.RecreateActivity();
+
+		AssertBoundedToStack(host);
+		AssertOperations(host, (FragmentOperationKind.Remove, screens[1]), (FragmentOperationKind.Attach, screens[0]));
 	}
 
 	private static void AssertBoundedToStack(FragmentHostModel host)

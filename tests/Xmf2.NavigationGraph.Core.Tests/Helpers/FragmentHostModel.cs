@@ -9,6 +9,8 @@ namespace Xmf2.NavigationGraph.Core.Tests.Helpers;
 public sealed class FragmentHostModel
 {
 	private int _created;
+	private bool _hostIsCurrent = true;
+	private readonly List<string> _deferredPops = new();
 
 	public List<string> Stack { get; private set; } = new();
 
@@ -16,17 +18,46 @@ public sealed class FragmentHostModel
 
 	internal List<FragmentOperation<string>> LastOperations { get; private set; } = new();
 
-	public string[] Navigate(int popCount, params string[] screens) => Navigate(popCount, screens, Manager.Apply);
+	public string[] Navigate(int popCount, params string[] screens)
+	{
+		if (!_hostIsCurrent)
+		{
+			ReturnToHost();
+		}
+
+		return Navigate(popCount, screens, Manager.Apply);
+	}
 
 	//CommitAllowingStateLoss only schedules the transaction: the next navigation can be planned before it runs
 	public string[] NavigateBeforeTheTransactionRuns(int popCount, params string[] screens) => Navigate(popCount, screens, Manager.Commit);
 
-	//the presenter could not reach the host activity (another activity was current): the screen is in the stack, never in the fragment manager
-	public string PushWithoutTransaction(string screen) => Navigate(0, new[] { screen }, commit: null)[0];
+	//another activity is current (an activity pushed over the host, the camera…): the host fragment manager is not touched until the host comes back
+	public string[] NavigateWhileAnotherActivityIsCurrent(int popCount, params string[] screens)
+	{
+		_hostIsCurrent = false;
+		_deferredPops.AddRange(Stack.Skip(Stack.Count - popCount).Reverse());
+		return Navigate(popCount, screens, commit: null);
+	}
+
+	public void ReturnToHost()
+	{
+		_hostIsCurrent = true;
+		Synchronize();
+	}
+
+	public void RecreateActivity()
+	{
+		Manager.RecreateFromSavedState();
+		ReturnToHost();
+	}
 
 	public List<string> Problems()
 	{
 		List<string> problems = new(Manager.Problems);
+		if (!_hostIsCurrent)
+		{
+			return problems;
+		}
 
 		List<string> outsideStack = Manager.Managed.Except(Stack).ToList();
 		if (outsideStack.Count > 0)
@@ -34,14 +65,20 @@ public sealed class FragmentHostModel
 			problems.Add($"fragments kept while out of the stack: {string.Join(", ", outsideStack)}");
 		}
 
-		string expectedTop = Stack.LastOrDefault(Manager.IsManaged);
-		List<string> expectedAttached = expectedTop == null ? new List<string>() : new List<string> { expectedTop };
+		List<string> expectedAttached = Stack.Count == 0 ? new List<string>() : new List<string> { Stack[^1] };
 		if (!Manager.Attached.SequenceEqual(expectedAttached))
 		{
 			problems.Add($"displayed [{string.Join(", ", Manager.Attached)}] instead of [{string.Join(", ", expectedAttached)}] for stack [{string.Join(", ", Stack)}]");
 		}
 
 		return problems;
+	}
+
+	private void Synchronize()
+	{
+		LastOperations = FragmentTransactionPlanner.PlanSynchronization(Stack, _deferredPops, Manager.IsManaged, Manager.IsDisposed);
+		_deferredPops.Clear();
+		Manager.Apply(LastOperations);
 	}
 
 	private string[] Navigate(int popCount, string[] screens, Action<List<FragmentOperation<string>>> commit)
