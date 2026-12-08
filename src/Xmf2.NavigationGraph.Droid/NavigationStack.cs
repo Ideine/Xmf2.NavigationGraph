@@ -347,7 +347,7 @@ namespace Xmf2.NavigationGraph.Droid
 				{
 					if (fragmentStack is DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack)
 					{
-						dialogFragmentInnerStack.Fragment.DismissAllowingStateLoss();
+						Dismiss(fragmentManager, dialogFragmentInnerStack);
 					}
 					else if (fragmentStack is FragmentInnerStack<TViewModel> fragmentInnerStack)
 					{
@@ -433,12 +433,12 @@ namespace Xmf2.NavigationGraph.Droid
 			List<IFragmentInnerStack> popped = new(host.DeferredPops);
 			host.DeferredPops.Clear();
 
+			FragmentManager fragmentManager = activity.SupportFragmentManager;
 			foreach (DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack in popped.OfType<DialogFragmentInnerStack<TViewModel>>())
 			{
-				dialogFragmentInnerStack.Fragment.DismissAllowingStateLoss();
+				Dismiss(fragmentManager, dialogFragmentInnerStack);
 			}
 
-			FragmentManager fragmentManager = activity.SupportFragmentManager;
 			List<FragmentInnerStack<TViewModel>> kept = host.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().ToList();
 			List<FragmentInnerStack<TViewModel>> fragmentListToPop = popped.OfType<FragmentInnerStack<TViewModel>>().ToList();
 			Apply(fragmentManager, fragmentActivity, FragmentTransactionPlanner.PlanSynchronization(kept, fragmentListToPop, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDisposed));
@@ -461,26 +461,35 @@ namespace Xmf2.NavigationGraph.Droid
 			return null;
 		}
 
-		private static Fragment Resolve(FragmentManager fragmentManager, FragmentInnerStack<TViewModel> fragmentStack)
+		private static void Dismiss(FragmentManager fragmentManager, DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack)
+		{
+			if (IsManagedBy(fragmentManager, dialogFragmentInnerStack))
+			{
+				((DialogFragment)Resolve(fragmentManager, dialogFragmentInnerStack)).DismissAllowingStateLoss();
+			}
+		}
+
+		private static Fragment Resolve(FragmentManager fragmentManager, IFragmentInnerStack fragmentStack)
 		{
 			return fragmentManager.FindFragmentByTag(fragmentStack.FragmentTag) ?? fragmentStack.Fragment;
 		}
 
-		private static bool IsManagedBy(FragmentManager fragmentManager, FragmentInnerStack<TViewModel> fragmentStack)
+		private static bool IsManagedBy(FragmentManager fragmentManager, IFragmentInnerStack fragmentStack)
 		{
 			if (fragmentManager.FindFragmentByTag(fragmentStack.FragmentTag) != null)
 			{
 				return true;
 			}
 
-			if (fragmentStack.IsFragmentDisposed)
+			Fragment fragment = fragmentStack.Fragment;
+			if (fragment.Handle == IntPtr.Zero)
 			{
 				return false;
 			}
 
 			//a fragment whose transaction is still pending is not found by tag yet: only the deprecated getter is already set once it is placed in a transaction
 #pragma warning disable CS0618
-			return fragmentManager.Equals(fragmentStack.Fragment.FragmentManager);
+			return fragmentManager.Equals(fragment.FragmentManager);
 #pragma warning restore CS0618
 		}
 
