@@ -46,6 +46,7 @@ namespace Xmf2.NavigationGraph.Droid.Bases
 		{
 			outState.PutBoolean(SAVE, true);
 			base.OnSaveInstanceState(outState);
+			NavigationStack<TViewModel>.StateSaved(this);
 		}
 	}
 }

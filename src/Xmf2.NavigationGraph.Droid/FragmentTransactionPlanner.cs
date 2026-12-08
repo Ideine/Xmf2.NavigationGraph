@@ -67,7 +67,7 @@ namespace Xmf2.NavigationGraph.Droid
 			TFragment top = kept[^1];
 			if (isManaged(top))
 			{
-				if (popped.Count > 0)
+				if (operations.Count > 0)
 				{
 					operations.Add(new FragmentOperation<TFragment>(FragmentOperationKind.Attach, top));
 				}

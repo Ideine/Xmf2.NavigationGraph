@@ -258,6 +258,24 @@ public class FragmentBackStackTests
 		AssertOperations(host, (FragmentOperationKind.Remove, screens[1]), (FragmentOperationKind.Attach, screens[0]));
 	}
 
+	//the removal committed after onSaveInstanceState is not in the saved state: the recreated activity restores the closed screen, attached
+	[Fact]
+	public void B16_ScreenClosedAfterTheStateWasSaved_IsRemovedAgainWhenTheActivityIsRecreated()
+	{
+		FragmentHostModel host = new();
+		string[] screens = host.Navigate(0, "Home", "Liste", "Fiche");
+		host.Manager.SaveState();
+		host.Navigate(1);
+		AssertBoundedToStack(host);
+
+		host.RecreateActivity();
+		AssertBoundedToStack(host);
+		AssertOperations(host, (FragmentOperationKind.Remove, screens[2]), (FragmentOperationKind.Attach, screens[1]));
+
+		host.Navigate(1);
+		AssertBoundedToStack(host);
+	}
+
 	private static void AssertBoundedToStack(FragmentHostModel host)
 	{
 		AssertNoProblem(host);

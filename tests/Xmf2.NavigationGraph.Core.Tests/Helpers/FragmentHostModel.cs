@@ -11,6 +11,7 @@ public sealed class FragmentHostModel
 	private int _created;
 	private bool _hostIsCurrent = true;
 	private readonly List<string> _deferredPops = new();
+	private readonly List<string> _removed = new();
 
 	public List<string> Stack { get; private set; } = new();
 
@@ -76,9 +77,18 @@ public sealed class FragmentHostModel
 
 	private void Synchronize()
 	{
-		LastOperations = FragmentTransactionPlanner.PlanSynchronization(Stack, _deferredPops, Manager.IsManaged, Manager.IsDisposed);
+		List<string> popped = _deferredPops.Concat(_removed).ToList();
 		_deferredPops.Clear();
+		_removed.Clear();
+		LastOperations = FragmentTransactionPlanner.PlanSynchronization(Stack, popped, Manager.IsManaged, Manager.IsDisposed);
+		Remember(LastOperations);
 		Manager.Apply(LastOperations);
+	}
+
+	//a removal may be lost (committed after the state was saved): the synchronization removes again the removed screens the manager still holds
+	private void Remember(List<FragmentOperation<string>> operations)
+	{
+		_removed.AddRange(operations.Where(x => x.Kind == FragmentOperationKind.Remove).Select(x => x.Fragment));
 	}
 
 	private string[] Navigate(int popCount, string[] screens, Action<List<FragmentOperation<string>>> commit)
@@ -90,6 +100,7 @@ public sealed class FragmentHostModel
 		if (commit != null)
 		{
 			LastOperations = FragmentTransactionPlanner.Plan(kept, popped, pushed, Manager.IsManaged, Manager.IsDisposed);
+			Remember(LastOperations);
 			commit(LastOperations);
 		}
 

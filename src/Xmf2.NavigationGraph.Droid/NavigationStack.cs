@@ -401,6 +401,7 @@ namespace Xmf2.NavigationGraph.Droid
 					{
 						case FragmentOperationKind.Remove:
 							transaction = transaction.Remove(Resolve(fragmentManager, fragmentStack));
+							fragmentStack.FragmentHost.RemovedSinceSave.Add(fragmentStack);
 							break;
 						case FragmentOperationKind.Detach:
 							transaction = transaction.Detach(Resolve(fragmentManager, fragmentStack));
@@ -430,8 +431,9 @@ namespace Xmf2.NavigationGraph.Droid
 				return;
 			}
 
-			List<IFragmentInnerStack> popped = new(host.DeferredPops);
+			List<IFragmentInnerStack> popped = host.DeferredPops.Concat(host.RemovedSinceSave).ToList();
 			host.DeferredPops.Clear();
+			host.RemovedSinceSave.Clear();
 
 			FragmentManager fragmentManager = activity.SupportFragmentManager;
 			foreach (DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack in popped.OfType<DialogFragmentInnerStack<TViewModel>>())
@@ -466,7 +468,13 @@ namespace Xmf2.NavigationGraph.Droid
 			if (IsManagedBy(fragmentManager, dialogFragmentInnerStack))
 			{
 				((DialogFragment)Resolve(fragmentManager, dialogFragmentInnerStack)).DismissAllowingStateLoss();
+				dialogFragmentInnerStack.FragmentHost.RemovedSinceSave.Add(dialogFragmentInnerStack);
 			}
+		}
+
+		internal static void StateSaved(Android.App.Activity activity)
+		{
+			HostOf(activity)?.RemovedSinceSave.Clear();
 		}
 
 		private static Fragment Resolve(FragmentManager fragmentManager, IFragmentInnerStack fragmentStack)
