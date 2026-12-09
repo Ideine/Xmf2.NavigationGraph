@@ -4,9 +4,10 @@ using Xmf2.NavigationGraph.Droid;
 
 namespace Xmf2.NavigationGraph.Core.Tests.Helpers;
 
-//follows androidx.fragment 1.8: a detached fragment stays managed with its state, a replaced or removed one outside the back stack is destroyed (and disposed by the Idelink fragments)
+//follows androidx.fragment 1.8: a detached fragment stays managed with its state, a replaced or removed one outside the back stack is destroyed (and disposed by the Idelink fragments, not by the BaseFragment of the library)
 public sealed class FakeFragmentManager
 {
+	private readonly bool _disposesDestroyedFragments;
 	private readonly Dictionary<string, bool> _attachedByFragment = new();
 	private readonly List<string> _attachOrder = new();
 	private readonly HashSet<string> _destroyed = new();
@@ -14,6 +15,13 @@ public sealed class FakeFragmentManager
 	private List<string> _savedAttachOrder = new();
 	private readonly List<List<FragmentOperation<string>>> _pendingTransactions = new();
 	private readonly HashSet<string> _placedByPendingTransaction = new();
+	private readonly List<DialogInstance> _dialogs = new();
+	private List<DialogInstance> _savedDialogs = new();
+
+	public FakeFragmentManager(bool disposesDestroyedFragments = true)
+	{
+		_disposesDestroyedFragments = disposesDestroyedFragments;
+	}
 
 	public List<string> Problems { get; } = new();
 
@@ -21,25 +29,34 @@ public sealed class FakeFragmentManager
 
 	public IReadOnlyList<string> Attached => _attachOrder.Where(x => _attachedByFragment.TryGetValue(x, out bool attached) && attached).ToList();
 
+	public IReadOnlyList<DialogInstance> Dialogs => _dialogs;
+
 	public int SavedFragmentCount => _attachedByFragment.Count;
 
 	//androidx gives a fragment its manager as soon as it is placed in a transaction, before the transaction runs
-	public bool IsManaged(string fragment) => _attachedByFragment.ContainsKey(fragment) || _placedByPendingTransaction.Contains(fragment);
+	public bool IsManaged(string fragment) => _attachedByFragment.ContainsKey(fragment) || _placedByPendingTransaction.Contains(fragment) || FindDialog(fragment) != null;
 
-	public bool IsDisposed(string fragment) => _destroyed.Contains(fragment);
+	public bool IsDisposed(string fragment) => _disposesDestroyedFragments && _destroyed.Contains(fragment);
 
+	public DialogInstance FindDialog(string tag) => _dialogs.FirstOrDefault(x => x.Tag == tag);
+
+	//androidx executes the pending transactions before saving its state
 	public void SaveState()
 	{
+		ExecutePendingTransactions();
 		_savedAttachedByFragment = new Dictionary<string, bool>(_attachedByFragment);
 		_savedAttachOrder = new List<string>(_attachOrder);
+		_savedDialogs = new List<DialogInstance>(_dialogs);
 	}
 
-	//every fragment of the destroyed activity is disposed; only the saved ones come back, as new instances found by their tag
+	//every fragment of the destroyed activity is destroyed; only the saved ones come back, as new instances found by their tag
 	public void RecreateFromSavedState()
 	{
 		_destroyed.UnionWith(_attachedByFragment.Keys);
 		_attachedByFragment.Clear();
 		_attachOrder.Clear();
+		_pendingTransactions.Clear();
+		_placedByPendingTransaction.Clear();
 
 		foreach ((string fragment, bool attached) in _savedAttachedByFragment)
 		{
@@ -48,6 +65,43 @@ public sealed class FakeFragmentManager
 		}
 
 		_attachOrder.AddRange(_savedAttachOrder);
+
+		foreach (DialogInstance dialog in _dialogs)
+		{
+			dialog.Destroy(_disposesDestroyedFragments);
+		}
+
+		_dialogs.Clear();
+		_dialogs.AddRange(_savedDialogs.Select(x => x.Restore()));
+	}
+
+	public void Show(DialogInstance dialog)
+	{
+		if (dialog.Destroyed)
+		{
+			Problems.Add($"Add {dialog}: shows a destroyed dialog");
+			return;
+		}
+
+		_dialogs.Add(dialog);
+	}
+
+	//DismissAllowingStateLoss: the dialog removes itself from the manager that holds it
+	public void Dismiss(DialogInstance dialog)
+	{
+		if (dialog.Disposed)
+		{
+			Problems.Add($"Dismiss {dialog}: dismisses a disposed dialog (ObjectDisposedException)");
+			return;
+		}
+
+		if (!_dialogs.Remove(dialog))
+		{
+			Problems.Add($"Dismiss {dialog}: the manager does not hold this instance, the dialog it holds stays displayed");
+			return;
+		}
+
+		dialog.Destroy(_disposesDestroyedFragments);
 	}
 
 	internal void Commit(List<FragmentOperation<string>> operations)
@@ -77,7 +131,7 @@ public sealed class FakeFragmentManager
 				case FragmentOperationKind.Remove:
 					if (_destroyed.Contains(fragment))
 					{
-						Problems.Add($"{operation}: removes a destroyed, hence disposed, fragment");
+						Problems.Add($"{operation}: removes a destroyed fragment");
 						break;
 					}
 
@@ -114,7 +168,7 @@ public sealed class FakeFragmentManager
 				case FragmentOperationKind.Replace:
 					if (_destroyed.Contains(fragment))
 					{
-						Problems.Add($"{operation}: re-adds a destroyed, hence disposed, fragment");
+						Problems.Add($"{operation}: re-adds a destroyed fragment");
 						break;
 					}
 
@@ -142,7 +196,7 @@ public sealed class FakeFragmentManager
 	{
 		if (_destroyed.Contains(operation.Fragment))
 		{
-			Problems.Add($"{operation}: uses a destroyed, hence disposed, fragment");
+			Problems.Add($"{operation}: uses a destroyed fragment");
 			return false;
 		}
 
