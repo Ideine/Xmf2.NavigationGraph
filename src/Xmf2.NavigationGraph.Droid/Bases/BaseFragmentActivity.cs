@@ -46,7 +46,7 @@ namespace Xmf2.NavigationGraph.Droid.Bases
 		protected override void OnResume()
 		{
 			base.OnResume();
-			NavigationStack<TViewModel>.Resumed(this);
+			NavigationStack<TViewModel>.SynchronizeIfDeferred(this);
 		}
 
 		protected override void OnSaveInstanceState(Bundle outState)

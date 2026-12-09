@@ -158,4 +158,20 @@ public class ActivityOverTheHostTests
 		Assert.Same(second, registry.Find(secondKey));
 		Assert.Equal(1, registry.Count);
 	}
+
+	//LoginActivity of Idelink: an AppCompatActivity that is not a BaseFragmentActivity, hosting ForgottenPasswordDialogFragment
+	[Fact]
+	public void A11_HostThatIsNotABaseFragmentActivity_ForgetsTheDialogsClosedOnceItsStateIsSaved()
+	{
+		FragmentHostModel host = new(startedWithAScreen: false, hostIsABaseFragmentActivity: false);
+		for (int i = 0 ; i < 10 ; i++)
+		{
+			host.PushDialog("ForgottenPassword");
+			host.CloseDialog();
+			host.SaveState();
+		}
+
+		AssertNoProblem(host);
+		Assert.Empty(host.State.RemovedSinceSave);
+	}
 }

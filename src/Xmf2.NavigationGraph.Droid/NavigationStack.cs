@@ -4,6 +4,7 @@ using System.Linq;
 using AndroidX.AppCompat.App;
 using AndroidX.Fragment.App;
 using Xmf2.NavigationGraph.Core.Interfaces;
+using Xmf2.NavigationGraph.Droid.Bases;
 using Xmf2.NavigationGraph.Droid.Factories;
 using Xmf2.NavigationGraph.Droid.InnerStacks;
 using Xmf2.NavigationGraph.Droid.Interfaces;
@@ -19,6 +20,8 @@ namespace Xmf2.NavigationGraph.Droid
 {
 	internal class NavigationStack<TViewModel> where TViewModel : IViewModel
 	{
+		private static bool _lifecycleCallbacksRegistered;
+
 		private readonly IViewModelLocatorService<TViewModel> _viewModelLocatorService;
 		private readonly List<InnerStack<TViewModel>> _innerStacks = new();
 
@@ -60,6 +63,8 @@ namespace Xmf2.NavigationGraph.Droid
 #else
 			var activity = CrossCurrentActivity.Current.Activity;
 #endif
+
+			RegisterLifecycleCallbacks(activity);
 
 			foreach (PopOperation pop in pops)
 			{
@@ -421,10 +426,35 @@ namespace Xmf2.NavigationGraph.Droid
 			}
 		}
 
+		private static void RegisterLifecycleCallbacks(Android.App.Activity activity)
+		{
+			if (!_lifecycleCallbacksRegistered && activity?.Application is { } application)
+			{
+				application.RegisterActivityLifecycleCallbacks(new HostLifecycleCallbacks(OnLifecycle));
+				_lifecycleCallbacksRegistered = true;
+			}
+		}
+
+		private static void OnLifecycle(Android.App.Activity activity, HostCallback callback)
+		{
+			switch (HostCallbacks.Synchronization(callback, activity is BaseFragmentActivity<TViewModel>))
+			{
+				case HostSynchronization.AfterRecreation when activity is AppCompatActivity appCompatActivity:
+					Synchronize(appCompatActivity, recreated: true);
+					break;
+				case HostSynchronization.IfDeferred when activity is AppCompatActivity appCompatActivity:
+					SynchronizeIfDeferred(appCompatActivity);
+					break;
+				case HostSynchronization.ForgetRemovals:
+					StateSaved(activity);
+					break;
+			}
+		}
+
 		internal static void Synchronize(AppCompatActivity activity, bool recreated)
 		{
 			ActivityInnerStack<TViewModel> host = HostOf(activity);
-			if (host == null || activity is not IFragmentActivity fragmentActivity)
+			if (host == null)
 			{
 				return;
 			}
@@ -438,9 +468,12 @@ namespace Xmf2.NavigationGraph.Droid
 				Dismiss(fragmentManager, dialogFragmentInnerStack);
 			}
 
-			List<FragmentInnerStack<TViewModel>> kept = host.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().ToList();
-			List<FragmentInnerStack<TViewModel>> fragmentListToPop = popped.OfType<FragmentInnerStack<TViewModel>>().ToList();
-			Apply(fragmentManager, fragmentActivity, FragmentTransactionPlanner.PlanSynchronization(kept, fragmentListToPop, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDestroyed));
+			if (activity is IFragmentActivity fragmentActivity)
+			{
+				List<FragmentInnerStack<TViewModel>> kept = host.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().ToList();
+				List<FragmentInnerStack<TViewModel>> fragmentListToPop = popped.OfType<FragmentInnerStack<TViewModel>>().ToList();
+				Apply(fragmentManager, fragmentActivity, FragmentTransactionPlanner.PlanSynchronization(kept, fragmentListToPop, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDestroyed));
+			}
 
 			List<DialogFragmentInnerStack<TViewModel>> dialogs = host.NavigationStack._innerStacks.OfType<DialogFragmentInnerStack<TViewModel>>().Where(x => x.FragmentHost == host).ToList();
 			foreach (FragmentOperation<DialogFragmentInnerStack<TViewModel>> operation in FragmentTransactionPlanner.PlanDialogs(dialogs, deferredDialogs, recreated, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDestroyed))
@@ -454,7 +487,7 @@ namespace Xmf2.NavigationGraph.Droid
 			}
 		}
 
-		internal static void Resumed(AppCompatActivity activity)
+		internal static void SynchronizeIfDeferred(AppCompatActivity activity)
 		{
 			if (HostOf(activity) is { FragmentState.HasDeferredOperations: true })
 			{

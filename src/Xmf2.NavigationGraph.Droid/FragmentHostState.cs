@@ -49,6 +49,43 @@ namespace Xmf2.NavigationGraph.Droid
 		}
 	}
 
+	internal enum HostCallback
+	{
+		Created,
+		Recreated,
+		PreStarted,
+		Resumed,
+		SaveInstanceState
+	}
+
+	internal enum HostSynchronization
+	{
+		None,
+		AfterRecreation,
+		IfDeferred,
+		ForgetRemovals
+	}
+
+	//the activity lifecycle callbacks of the library synchronize any host; a BaseFragmentActivity does it from its own OnCreate, OnRestart, OnResume and OnSaveInstanceState
+	internal static class HostCallbacks
+	{
+		internal static HostSynchronization Synchronization(HostCallback callback, bool synchronizesItself)
+		{
+			if (synchronizesItself)
+			{
+				return HostSynchronization.None;
+			}
+
+			return callback switch
+			{
+				HostCallback.Recreated => HostSynchronization.AfterRecreation,
+				HostCallback.PreStarted or HostCallback.Resumed => HostSynchronization.IfDeferred,
+				HostCallback.SaveInstanceState => HostSynchronization.ForgetRemovals,
+				_ => HostSynchronization.None
+			};
+		}
+	}
+
 	//the key NavigationGraph puts in the intent of every activity it starts designates its stack, for the recreated activity too
 	internal sealed class FragmentHostRegistry<THost> where THost : class
 	{

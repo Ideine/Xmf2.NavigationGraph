@@ -111,4 +111,48 @@ public class DialogTests
 
 		AssertBoundedToStack(host);
 	}
+
+	//the LoginActivity of Idelink is an AppCompatActivity that is not a BaseFragmentActivity: the lifecycle callbacks of the library synchronize it
+	[Fact]
+	public void D8_DialogClosedWhileAnotherActivityIsCurrent_IsDismissedWhenAHostThatIsNotABaseFragmentActivityComesBack()
+	{
+		FragmentHostModel host = new(startedWithAScreen: false, hostIsABaseFragmentActivity: false);
+		DialogInstance dialog = host.PushDialog("ForgottenPassword");
+		host.PushActivity(typeof(OtherActivity), withItsOwnNavigationKey: true);
+		host.CloseDialog();
+
+		host.ReturnToHost();
+
+		AssertNoProblem(host);
+		Assert.True(dialog.Destroyed);
+		Assert.Empty(host.State.DeferredPops);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void D9_DialogPushedWhileAnotherActivityIsCurrent_IsShownWhenAHostThatIsNotABaseFragmentActivityComesBack(bool stopsTheHost)
+	{
+		FragmentHostModel host = new(startedWithAScreen: false, hostIsABaseFragmentActivity: false);
+		host.PushActivity(typeof(OtherActivity), withItsOwnNavigationKey: true, stopsTheHost: stopsTheHost);
+		DialogInstance dialog = host.PushDialog("ForgottenPassword");
+
+		host.ReturnToHost();
+
+		AssertNoProblem(host);
+		Assert.Same(dialog, host.Manager.FindDialog(dialog.Tag));
+	}
+
+	[Fact]
+	public void D10_DialogPushedAfterTheStateWasSaved_IsShownAgainWhenAHostThatIsNotABaseFragmentActivityIsRecreated()
+	{
+		FragmentHostModel host = new(startedWithAScreen: false, hostIsABaseFragmentActivity: false);
+		host.SaveState();
+		DialogInstance pushed = host.PushDialog("ForgottenPassword");
+
+		host.RecreateActivity();
+
+		AssertNoProblem(host);
+		Assert.Same(pushed.ViewModel, host.Manager.FindDialog(pushed.Tag).ViewModel);
+	}
 }

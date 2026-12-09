@@ -12,15 +12,19 @@ public sealed class OtherActivity { }
 //an activity instance: the extras of its intent and its own fragment manager
 public sealed class ActivityModel
 {
-	public ActivityModel(Type type, string hostKey, bool hasFragmentStartKey, FakeFragmentManager manager)
+	public ActivityModel(Type type, string hostKey, bool hasFragmentStartKey, FakeFragmentManager manager, bool isABaseFragmentActivity = false)
 	{
 		Type = type;
 		HostKey = hostKey;
 		HasFragmentStartKey = hasFragmentStartKey;
 		Manager = manager;
+		IsABaseFragmentActivity = isABaseFragmentActivity;
 	}
 
 	public Type Type { get; }
+
+	//its own hooks synchronize it and it has a fragment container (IFragmentActivity); otherwise an AppCompatActivity like the LoginActivity of Idelink, that only hosts dialogs
+	public bool IsABaseFragmentActivity { get; }
 
 	//ActivityPushOperation puts it in the intent of every activity NavigationGraph starts: null for an activity started outside NavigationGraph
 	public string HostKey { get; }
@@ -45,9 +49,9 @@ public sealed class FragmentHostModel
 	private readonly List<ActivityModel> _otherActivities = new();
 	private readonly Dictionary<string, DialogInstance> _heldDialogs = new();
 
-	public FragmentHostModel(bool startedWithAScreen = true, bool disposesDestroyedFragments = true)
+	public FragmentHostModel(bool startedWithAScreen = true, bool disposesDestroyedFragments = true, bool hostIsABaseFragmentActivity = true)
 	{
-		Activity = new ActivityModel(typeof(HostActivity), _registry.Register(this), startedWithAScreen, new FakeFragmentManager(disposesDestroyedFragments));
+		Activity = new ActivityModel(typeof(HostActivity), _registry.Register(this), startedWithAScreen, new FakeFragmentManager(disposesDestroyedFragments), hostIsABaseFragmentActivity);
 	}
 
 	public ActivityModel Activity { get; }
@@ -74,16 +78,18 @@ public sealed class FragmentHostModel
 		return host;
 	}
 
-	//BaseFragmentActivity.OnCreate without saved state runs the push of its intent, then OnResume
+	//BaseFragmentActivity.OnCreate without saved state runs the push of its intent; the lifecycle callbacks run for every activity
 	public void CreateHost()
 	{
 		_launcher = null;
-		if (Activity.HasFragmentStartKey)
+		Callback(HostCallback.Created);
+		if (Activity.IsABaseFragmentActivity && Activity.HasFragmentStartKey)
 		{
 			Execute(new List<string>(), _intentPushes, runNow: true);
 		}
 
-		Resumed(Activity);
+		Callback(HostCallback.PreStarted);
+		Resume();
 	}
 
 	public string[] Navigate(int popCount, params string[] screens)
@@ -127,17 +133,26 @@ public sealed class FragmentHostModel
 		if (_hostStopped)
 		{
 			_hostStopped = false;
-			Synchronize(Activity, recreated: false);
+			if (Activity.IsABaseFragmentActivity)
+			{
+				Synchronize(Activity, recreated: false);
+			}
+
+			Callback(HostCallback.PreStarted);
 		}
 
-		Resumed(Activity);
+		Resume();
 	}
 
-	//BaseFragmentActivity.OnSaveInstanceState
+	//onActivitySaveInstanceState runs before androidx saves the fragments, BaseFragmentActivity.OnSaveInstanceState after
 	public void SaveState()
 	{
+		Callback(HostCallback.SaveInstanceState);
 		Manager.SaveState();
-		StateSaved(Activity);
+		if (Activity.IsABaseFragmentActivity)
+		{
+			StateSaved(Activity);
+		}
 	}
 
 	public void RecreateActivity()
@@ -150,8 +165,14 @@ public sealed class FragmentHostModel
 			CreateRestoredDialog(dialog);
 		}
 
-		Synchronize(Activity, recreated: true);
-		Resumed(Activity);
+		Callback(HostCallback.Recreated);
+		if (Activity.IsABaseFragmentActivity)
+		{
+			Synchronize(Activity, recreated: true);
+		}
+
+		Callback(HostCallback.PreStarted);
+		Resume();
 	}
 
 	public DialogInstance PushDialog(string screen)
@@ -302,8 +323,11 @@ public sealed class FragmentHostModel
 			Dismiss(activity.Manager, dialog);
 		}
 
-		LastOperations = FragmentTransactionPlanner.PlanSynchronization(Stack, popped.Where(x => !IsDialog(x)).ToList(), activity.Manager.IsManaged, activity.Manager.IsDestroyed);
-		Commit(activity.Manager, runNow: true);
+		if (activity.IsABaseFragmentActivity)
+		{
+			LastOperations = FragmentTransactionPlanner.PlanSynchronization(Stack, popped.Where(x => !IsDialog(x)).ToList(), activity.Manager.IsManaged, activity.Manager.IsDestroyed);
+			Commit(activity.Manager, runNow: true);
+		}
 
 		foreach (FragmentOperation<string> operation in FragmentTransactionPlanner.PlanDialogs(Dialogs.Select(x => x.Tag).ToList(), deferredDialogs, recreated, activity.Manager.IsManaged, x => _heldDialogs[x].Destroyed))
 		{
@@ -316,11 +340,38 @@ public sealed class FragmentHostModel
 		}
 	}
 
-	private void Resumed(ActivityModel activity)
+	private void SynchronizeIfDeferred(ActivityModel activity)
 	{
 		if (Hosts(activity) && State.HasDeferredOperations)
 		{
 			Synchronize(activity, recreated: false);
+		}
+	}
+
+	//onActivityResumed runs within the base OnResume of the activity, before the hook of BaseFragmentActivity
+	private void Resume()
+	{
+		Callback(HostCallback.Resumed);
+		if (Activity.IsABaseFragmentActivity)
+		{
+			SynchronizeIfDeferred(Activity);
+		}
+	}
+
+	//NavigationStack.OnLifecycle: the activity lifecycle callbacks of the library
+	private void Callback(HostCallback callback)
+	{
+		switch (HostCallbacks.Synchronization(callback, Activity.IsABaseFragmentActivity))
+		{
+			case HostSynchronization.AfterRecreation:
+				Synchronize(Activity, recreated: true);
+				break;
+			case HostSynchronization.IfDeferred:
+				SynchronizeIfDeferred(Activity);
+				break;
+			case HostSynchronization.ForgetRemovals:
+				StateSaved(Activity);
+				break;
 		}
 	}
 
