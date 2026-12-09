@@ -29,6 +29,8 @@ namespace Xmf2.NavigationGraph.Droid.Operations
 				intent.SetFlags(ActivityFlags.ClearTask | ActivityFlags.NewTask);
 			}
 
+			intent.PutExtra(NavigationConstants.HOST_PARAMETER_CODE, ActivityStack.HostKey);
+
 			if (ViewModel != null)
 			{
 				intent.PutExtra(NavigationConstants.VIEWMODEL_LINK_PARAMETER_CODE, NavigationParameterContainer<TViewModel>.CreateNavigationParameter(ViewModel));

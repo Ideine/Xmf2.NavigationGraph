@@ -7,9 +7,13 @@ using Xmf2.NavigationGraph.Droid.Interfaces;
 
 namespace Xmf2.NavigationGraph.Droid.Bases
 {
-	public abstract class BaseFragment<TViewModel> : Fragment, IScreenView where TViewModel : class, IViewModel
+	public abstract class BaseFragment<TViewModel> : Fragment, IScreenView, IDestroyTrackingFragment where TViewModel : class, IViewModel
 	{
 		protected const string VIEWMODEL_ROUTE = nameof(VIEWMODEL_ROUTE);
+
+		private bool _destroyed;
+
+		bool IDestroyTrackingFragment.IsDestroyed => _destroyed;
 
 		protected abstract IRegistrationPresenterService<TViewModel> PresenterService { get; }
 
@@ -44,6 +48,12 @@ namespace Xmf2.NavigationGraph.Droid.Bases
 			{
 				PresenterService?.ReplaceDisposedFragment(this);
 			}
+		}
+
+		public override void OnDestroy()
+		{
+			_destroyed = true;
+			base.OnDestroy();
 		}
 
 		protected override void Dispose(bool disposing)

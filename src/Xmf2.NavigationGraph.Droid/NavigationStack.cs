@@ -173,16 +173,14 @@ namespace Xmf2.NavigationGraph.Droid
 						_innerStacks.Add(top);
 					}
 
-					var fragment = dialogFragmentViewFactory.Creator();
+					var dialogFragmentInnerStack = new DialogFragmentInnerStack<TViewModel>(this, host, dialogFragmentViewFactory.Creator, pushInformation.Instance.ToString());
 
 					//we set screeninformation to the fragment can retrieve its viewmodel
-					if (fragment is IScreenView screenView)
+					if (dialogFragmentInnerStack.Fragment is IScreenView)
 					{
-						screenView.ScreenRoute = pushInformation.Instance.ToString();
 						_viewModelLocatorService.AddViewModel(pushInformation.Instance.ToString(), pushInformation.Instance.ViewModelInstance);
 					}
 
-					var dialogFragmentInnerStack = new DialogFragmentInnerStack<TViewModel>(this, host, fragment);
 					pushOperations.Add(new FragmentPushOperation<TViewModel>(host)
 					{
 						FragmentStacksToPush =
@@ -378,14 +376,13 @@ namespace Xmf2.NavigationGraph.Droid
 				kept = activityTop?.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().ToList() ?? new List<FragmentInnerStack<TViewModel>>();
 			}
 
-			Apply(fragmentManager, fragmentActivity, FragmentTransactionPlanner.Plan(kept, fragmentListToPop, normalFragmentToPush, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDisposed));
+			Apply(fragmentManager, fragmentActivity, FragmentTransactionPlanner.Plan(kept, fragmentListToPop, normalFragmentToPush, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDestroyed));
 
 			if (dialogFragmentToPush != null && dialogFragmentToPush.Count > 0)
 			{
 				foreach (DialogFragmentInnerStack<TViewModel> dialogFragment in dialogFragmentToPush)
 				{
-					//DialogFragment.Show commits without allowing a state loss: it throws once the activity has saved its state
-					appCompatActivity.SupportFragmentManager.BeginTransaction().Add(dialogFragment.Fragment, dialogFragment.FragmentTag).CommitAllowingStateLoss();
+					Show(fragmentManager, dialogFragment);
 				}
 			}
 		}
@@ -424,7 +421,7 @@ namespace Xmf2.NavigationGraph.Droid
 			}
 		}
 
-		internal static void Synchronize(AppCompatActivity activity)
+		internal static void Synchronize(AppCompatActivity activity, bool recreated)
 		{
 			ActivityInnerStack<TViewModel> host = HostOf(activity);
 			if (host == null || activity is not IFragmentActivity fragmentActivity)
@@ -433,6 +430,7 @@ namespace Xmf2.NavigationGraph.Droid
 			}
 
 			List<IFragmentInnerStack> popped = host.FragmentState.TakePopped();
+			List<DialogFragmentInnerStack<TViewModel>> deferredDialogs = host.FragmentState.TakeDeferredPushes().OfType<DialogFragmentInnerStack<TViewModel>>().ToList();
 
 			FragmentManager fragmentManager = activity.SupportFragmentManager;
 			foreach (DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack in popped.OfType<DialogFragmentInnerStack<TViewModel>>())
@@ -442,23 +440,44 @@ namespace Xmf2.NavigationGraph.Droid
 
 			List<FragmentInnerStack<TViewModel>> kept = host.FragmentStack.OfType<FragmentInnerStack<TViewModel>>().ToList();
 			List<FragmentInnerStack<TViewModel>> fragmentListToPop = popped.OfType<FragmentInnerStack<TViewModel>>().ToList();
-			Apply(fragmentManager, fragmentActivity, FragmentTransactionPlanner.PlanSynchronization(kept, fragmentListToPop, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDisposed));
+			Apply(fragmentManager, fragmentActivity, FragmentTransactionPlanner.PlanSynchronization(kept, fragmentListToPop, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDestroyed));
+
+			List<DialogFragmentInnerStack<TViewModel>> dialogs = host.NavigationStack._innerStacks.OfType<DialogFragmentInnerStack<TViewModel>>().Where(x => x.FragmentHost == host).ToList();
+			foreach (FragmentOperation<DialogFragmentInnerStack<TViewModel>> operation in FragmentTransactionPlanner.PlanDialogs(dialogs, deferredDialogs, recreated, x => IsManagedBy(fragmentManager, x), x => x.IsFragmentDestroyed))
+			{
+				if (operation.Kind == FragmentOperationKind.Recreate)
+				{
+					operation.Fragment.RecreateFragment();
+				}
+
+				Show(fragmentManager, operation.Fragment);
+			}
+		}
+
+		internal static void Resumed(AppCompatActivity activity)
+		{
+			if (HostOf(activity) is { FragmentState.HasDeferredOperations: true })
+			{
+				Synchronize(activity, recreated: false);
+			}
 		}
 
 		internal static bool Hosts(Android.App.Activity activity, ActivityInnerStack<TViewModel> host)
 		{
-			return FragmentHostRouting.Hosts(HostOf(activity), activity.GetType(), host, host.ActivityType);
+			return ActivityInnerStack<TViewModel>.Registry.Hosts(HostKeyOf(activity), host);
 		}
 
 		private static ActivityInnerStack<TViewModel> HostOf(Android.App.Activity activity)
 		{
-			string key = activity.Intent?.Extras?.GetString(NavigationConstants.FRAGMENT_START_PARAMETER_CODE);
-			if (key != null && NavigationParameterContainer<TViewModel>.FindDeferredNavigationAction(key) is DeferredNavigationAction { Operation: FragmentPushOperation<TViewModel> push })
-			{
-				return push.HostStack;
-			}
+			return ActivityInnerStack<TViewModel>.Registry.Find(HostKeyOf(activity));
+		}
 
-			return null;
+		private static string HostKeyOf(Android.App.Activity activity) => activity.Intent?.GetStringExtra(NavigationConstants.HOST_PARAMETER_CODE);
+
+		private static void Show(FragmentManager fragmentManager, DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack)
+		{
+			//DialogFragment.Show commits without allowing a state loss: it throws once the activity has saved its state
+			fragmentManager.BeginTransaction().Add(dialogFragmentInnerStack.Fragment, dialogFragmentInnerStack.FragmentTag).CommitAllowingStateLoss();
 		}
 
 		private static void Dismiss(FragmentManager fragmentManager, DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack)

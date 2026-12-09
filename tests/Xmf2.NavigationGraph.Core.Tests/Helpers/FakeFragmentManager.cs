@@ -36,7 +36,8 @@ public sealed class FakeFragmentManager
 	//androidx gives a fragment its manager as soon as it is placed in a transaction, before the transaction runs
 	public bool IsManaged(string fragment) => _attachedByFragment.ContainsKey(fragment) || _placedByPendingTransaction.Contains(fragment) || FindDialog(fragment) != null;
 
-	public bool IsDisposed(string fragment) => _disposesDestroyedFragments && _destroyed.Contains(fragment);
+	//a disposed peer, or the BaseFragment of the library that tracks its OnDestroy
+	public bool IsDestroyed(string fragment) => _destroyed.Contains(fragment);
 
 	public DialogInstance FindDialog(string tag) => _dialogs.FirstOrDefault(x => x.Tag == tag);
 

@@ -9,19 +9,24 @@ public sealed class HostActivity { }
 
 public sealed class OtherActivity { }
 
-//an activity instance: the host stack designated by the navigation key of its intent (null without key) and its own fragment manager
+//an activity instance: the extras of its intent and its own fragment manager
 public sealed class ActivityModel
 {
-	public ActivityModel(Type type, object navigationHost, FakeFragmentManager manager)
+	public ActivityModel(Type type, string hostKey, bool hasFragmentStartKey, FakeFragmentManager manager)
 	{
 		Type = type;
-		NavigationHost = navigationHost;
+		HostKey = hostKey;
+		HasFragmentStartKey = hasFragmentStartKey;
 		Manager = manager;
 	}
 
 	public Type Type { get; }
 
-	public object NavigationHost { get; }
+	//ActivityPushOperation puts it in the intent of every activity NavigationGraph starts: null for an activity started outside NavigationGraph
+	public string HostKey { get; }
+
+	//only for an activity started with the screens pushed with it
+	public bool HasFragmentStartKey { get; }
 
 	public FakeFragmentManager Manager { get; }
 }
@@ -30,6 +35,8 @@ public sealed class ActivityModel
 //The glue of NavigationStack, the operations and BaseFragmentActivity is mirrored here: the planner, the host state and the routing are the real code.
 public sealed class FragmentHostModel
 {
+	private readonly FragmentHostRegistry<object> _registry = new();
+	private readonly List<object> _otherHosts = new();
 	private int _created;
 	private bool _hostStopped;
 	private ActivityModel _launcher;
@@ -38,12 +45,10 @@ public sealed class FragmentHostModel
 	private readonly List<ActivityModel> _otherActivities = new();
 	private readonly Dictionary<string, DialogInstance> _heldDialogs = new();
 
-	public FragmentHostModel(bool hostHasNavigationKey = true, bool disposesDestroyedFragments = true)
+	public FragmentHostModel(bool startedWithAScreen = true, bool disposesDestroyedFragments = true)
 	{
-		Activity = new ActivityModel(typeof(HostActivity), hostHasNavigationKey ? this : null, new FakeFragmentManager(disposesDestroyedFragments));
+		Activity = new ActivityModel(typeof(HostActivity), _registry.Register(this), startedWithAScreen, new FakeFragmentManager(disposesDestroyedFragments));
 	}
-
-	public Type ActivityType => typeof(HostActivity);
 
 	public ActivityModel Activity { get; }
 
@@ -62,17 +67,23 @@ public sealed class FragmentHostModel
 	//ActivityPushOperation: the screens pushed with the host travel in its intent until its OnCreate
 	public static FragmentHostModel StartedFromAnotherActivity(params string[] screens)
 	{
-		FragmentHostModel host = new();
-		host._launcher = host.Other(typeof(OtherActivity), navigationHost: null);
+		FragmentHostModel host = new(startedWithAScreen: screens.Length > 0);
+		host._launcher = host.Other(typeof(OtherActivity), hostKey: null);
 		host._intentPushes = host.Push(screens);
 		host.Stack = host._intentPushes.ToList();
 		return host;
 	}
 
+	//BaseFragmentActivity.OnCreate without saved state runs the push of its intent, then OnResume
 	public void CreateHost()
 	{
 		_launcher = null;
-		Execute(new List<string>(), _intentPushes, runNow: true);
+		if (Activity.HasFragmentStartKey)
+		{
+			Execute(new List<string>(), _intentPushes, runNow: true);
+		}
+
+		Resumed(Activity);
 	}
 
 	public string[] Navigate(int popCount, params string[] screens)
@@ -101,9 +112,10 @@ public sealed class FragmentHostModel
 	//the operations run with the current activity, as NavigationStack.ApplyActions does: Close(n) from an activity pushed over the host finishes it, then pops n - 1 screens of the host
 	public string[] NavigateFromTheCurrentActivity(int popCount, params string[] screens) => Navigate(popCount, screens, runNow: true);
 
+	//an activity pushed by NavigationGraph has the key of its own stack; one started outside NavigationGraph (picker, camera) has no key
 	public ActivityModel PushActivity(Type type, bool withItsOwnNavigationKey = false, bool stopsTheHost = true)
 	{
-		ActivityModel activity = Other(type, withItsOwnNavigationKey ? new object() : null);
+		ActivityModel activity = Other(type, withItsOwnNavigationKey ? RegisterOtherHost() : null);
 		_activitiesOver.Add(activity);
 		_hostStopped |= stopsTheHost;
 		return activity;
@@ -115,8 +127,10 @@ public sealed class FragmentHostModel
 		if (_hostStopped)
 		{
 			_hostStopped = false;
-			Synchronize(Activity);
+			Synchronize(Activity, recreated: false);
 		}
+
+		Resumed(Activity);
 	}
 
 	//BaseFragmentActivity.OnSaveInstanceState
@@ -136,7 +150,8 @@ public sealed class FragmentHostModel
 			CreateRestoredDialog(dialog);
 		}
 
-		Synchronize(Activity);
+		Synchronize(Activity, recreated: true);
+		Resumed(Activity);
 	}
 
 	public DialogInstance PushDialog(string screen)
@@ -155,6 +170,10 @@ public sealed class FragmentHostModel
 		{
 			UpdateFragments(activity, new List<string>(), Array.Empty<string>(), runNow: true);
 			activity.Manager.Show(dialog);
+		}
+		else
+		{
+			State.DeferPushes(new[] { tag });
 		}
 
 		return dialog;
@@ -209,11 +228,18 @@ public sealed class FragmentHostModel
 
 	private string[] Push(string[] screens) => screens.Select(x => $"{x}#{++_created}").ToArray();
 
-	private ActivityModel Other(Type type, object navigationHost)
+	private ActivityModel Other(Type type, string hostKey)
 	{
-		ActivityModel activity = new(type, navigationHost, new FakeFragmentManager());
+		ActivityModel activity = new(type, hostKey, hasFragmentStartKey: false, new FakeFragmentManager());
 		_otherActivities.Add(activity);
 		return activity;
+	}
+
+	private string RegisterOtherHost()
+	{
+		object otherHost = new();
+		_otherHosts.Add(otherHost);
+		return _registry.Register(otherHost);
 	}
 
 	private string[] Navigate(int popCount, string[] screens, bool runNow)
@@ -231,9 +257,9 @@ public sealed class FragmentHostModel
 		return pushed;
 	}
 
-	private bool Hosts(ActivityModel activity) => FragmentHostRouting.Hosts(activity.NavigationHost, activity.Type, this, ActivityType);
+	private bool Hosts(ActivityModel activity) => _registry.Hosts(activity.HostKey, this);
 
-	//FragmentPopOperation, FragmentPushOperation and MergedFragmentPopPushOperation: the pops aimed at a host that is not the current activity wait for it, the pushes are dropped
+	//FragmentPopOperation, FragmentPushOperation and MergedFragmentPopPushOperation: the pops and pushes aimed at a host that is not the current activity wait for it
 	private void Execute(List<string> popped, string[] pushed, bool runNow)
 	{
 		ActivityModel activity = Current;
@@ -244,6 +270,7 @@ public sealed class FragmentHostModel
 		else
 		{
 			State.DeferPops(popped);
+			State.DeferPushes(pushed);
 			LastOperations = new List<FragmentOperation<string>>();
 		}
 	}
@@ -256,30 +283,50 @@ public sealed class FragmentHostModel
 		}
 
 		List<string> kept = Stack.Except(pushed).ToList();
-		LastOperations = FragmentTransactionPlanner.Plan(kept, popped.Where(x => !IsDialog(x)).ToList(), pushed, activity.Manager.IsManaged, activity.Manager.IsDisposed);
+		LastOperations = FragmentTransactionPlanner.Plan(kept, popped.Where(x => !IsDialog(x)).ToList(), pushed, activity.Manager.IsManaged, activity.Manager.IsDestroyed);
 		Commit(activity.Manager, runNow);
 	}
 
-	private void Synchronize(ActivityModel activity)
+	//NavigationStack.Synchronize: BaseFragmentActivity.OnCreate from a saved state (recreated), OnRestart, and OnResume while operations wait for the host
+	private void Synchronize(ActivityModel activity, bool recreated)
 	{
-		if (activity.NavigationHost != this)
+		if (!Hosts(activity))
 		{
 			return;
 		}
 
 		List<string> popped = State.TakePopped();
+		List<string> deferredDialogs = State.TakeDeferredPushes().Where(IsDialog).ToList();
 		foreach (string dialog in popped.Where(IsDialog))
 		{
 			Dismiss(activity.Manager, dialog);
 		}
 
-		LastOperations = FragmentTransactionPlanner.PlanSynchronization(Stack, popped.Where(x => !IsDialog(x)).ToList(), activity.Manager.IsManaged, activity.Manager.IsDisposed);
+		LastOperations = FragmentTransactionPlanner.PlanSynchronization(Stack, popped.Where(x => !IsDialog(x)).ToList(), activity.Manager.IsManaged, activity.Manager.IsDestroyed);
 		Commit(activity.Manager, runNow: true);
+
+		foreach (FragmentOperation<string> operation in FragmentTransactionPlanner.PlanDialogs(Dialogs.Select(x => x.Tag).ToList(), deferredDialogs, recreated, activity.Manager.IsManaged, x => _heldDialogs[x].Destroyed))
+		{
+			if (operation.Kind == FragmentOperationKind.Recreate)
+			{
+				RecreateDialog(operation.Fragment);
+			}
+
+			activity.Manager.Show(_heldDialogs[operation.Fragment]);
+		}
+	}
+
+	private void Resumed(ActivityModel activity)
+	{
+		if (Hosts(activity) && State.HasDeferredOperations)
+		{
+			Synchronize(activity, recreated: false);
+		}
 	}
 
 	private void StateSaved(ActivityModel activity)
 	{
-		if (activity.NavigationHost == this)
+		if (Hosts(activity))
 		{
 			State.StateSaved();
 		}
@@ -309,6 +356,15 @@ public sealed class FragmentHostModel
 			manager.Dismiss(manager.FindDialog(dialog) ?? _heldDialogs[dialog]);
 			State.Removed(dialog);
 		}
+	}
+
+	//DialogFragmentInnerStack.RecreateFragment: a new instance from the factory with the same tag and route, whose BaseDialogFragment.OnCreate finds the view model
+	private void RecreateDialog(string tag)
+	{
+		DialogInstance recreated = _heldDialogs[tag].Restore();
+		recreated.ViewModel = ViewModelLocatorService<FakeViewModel>.Instance.GetViewModel(recreated.Route);
+		_heldDialogs[tag] = recreated;
+		Dialogs[Dialogs.FindIndex(x => x.Tag == tag)] = recreated;
 	}
 
 	//BaseDialogFragment.OnCreate of a dialog the fragment manager restored: its saved route gives back its view model

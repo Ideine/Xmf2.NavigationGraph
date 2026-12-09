@@ -31,7 +31,7 @@ namespace Xmf2.NavigationGraph.Droid.Bases
 			}
 			else
 			{
-				NavigationStack<TViewModel>.Synchronize(this);
+				NavigationStack<TViewModel>.Synchronize(this, recreated: true);
 			}
 		}
 
@@ -39,7 +39,14 @@ namespace Xmf2.NavigationGraph.Droid.Bases
 		protected override void OnRestart()
 		{
 			base.OnRestart();
-			NavigationStack<TViewModel>.Synchronize(this);
+			NavigationStack<TViewModel>.Synchronize(this, recreated: false);
+		}
+
+		//an activity that does not stop its host (translucent), or the host started while a push was on its way, only resumes it
+		protected override void OnResume()
+		{
+			base.OnResume();
+			NavigationStack<TViewModel>.Resumed(this);
 		}
 
 		protected override void OnSaveInstanceState(Bundle outState)

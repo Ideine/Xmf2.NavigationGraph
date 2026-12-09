@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Xmf2.NavigationGraph.Droid
 {
@@ -9,7 +10,8 @@ namespace Xmf2.NavigationGraph.Droid
 		Detach,
 		Attach,
 		Replace,
-		Recreate
+		Recreate,
+		Show
 	}
 
 	internal readonly struct FragmentOperation<TFragment>
@@ -29,7 +31,7 @@ namespace Xmf2.NavigationGraph.Droid
 
 	internal static class FragmentTransactionPlanner
 	{
-		internal static List<FragmentOperation<TFragment>> Plan<TFragment>(IReadOnlyList<TFragment> kept, IReadOnlyList<TFragment> popped, IReadOnlyList<TFragment> pushed, Func<TFragment, bool> isManaged, Func<TFragment, bool> isDisposed) where TFragment : class
+		internal static List<FragmentOperation<TFragment>> Plan<TFragment>(IReadOnlyList<TFragment> kept, IReadOnlyList<TFragment> popped, IReadOnlyList<TFragment> pushed, Func<TFragment, bool> isManaged, Func<TFragment, bool> isDestroyed) where TFragment : class
 		{
 			List<FragmentOperation<TFragment>> operations = Removals(popped, isManaged);
 
@@ -50,13 +52,13 @@ namespace Xmf2.NavigationGraph.Droid
 			else if (popped.Count > 0 && kept.Count > 0)
 			{
 				TFragment top = kept[^1];
-				operations.Add(new FragmentOperation<TFragment>(Reveal(top, isManaged, isDisposed), top));
+				operations.Add(new FragmentOperation<TFragment>(Reveal(top, isManaged, isDestroyed), top));
 			}
 
 			return operations;
 		}
 
-		internal static List<FragmentOperation<TFragment>> PlanSynchronization<TFragment>(IReadOnlyList<TFragment> kept, IReadOnlyList<TFragment> popped, Func<TFragment, bool> isManaged, Func<TFragment, bool> isDisposed) where TFragment : class
+		internal static List<FragmentOperation<TFragment>> PlanSynchronization<TFragment>(IReadOnlyList<TFragment> kept, IReadOnlyList<TFragment> popped, Func<TFragment, bool> isManaged, Func<TFragment, bool> isDestroyed) where TFragment : class
 		{
 			List<FragmentOperation<TFragment>> operations = Removals(popped, isManaged);
 			if (kept.Count == 0)
@@ -81,7 +83,21 @@ namespace Xmf2.NavigationGraph.Droid
 				operations.Add(new FragmentOperation<TFragment>(FragmentOperationKind.Detach, covered));
 			}
 
-			operations.Add(new FragmentOperation<TFragment>(Reveal(top, isManaged, isDisposed), top));
+			operations.Add(new FragmentOperation<TFragment>(Reveal(top, isManaged, isDestroyed), top));
+			return operations;
+		}
+
+		internal static List<FragmentOperation<TDialog>> PlanDialogs<TDialog>(IReadOnlyList<TDialog> dialogs, IReadOnlyCollection<TDialog> deferredPushes, bool recreated, Func<TDialog, bool> isManaged, Func<TDialog, bool> isDestroyed)
+		{
+			List<FragmentOperation<TDialog>> operations = new();
+			foreach (TDialog dialog in dialogs)
+			{
+				if ((recreated || deferredPushes.Contains(dialog)) && !isManaged(dialog))
+				{
+					operations.Add(new FragmentOperation<TDialog>(isDestroyed(dialog) ? FragmentOperationKind.Recreate : FragmentOperationKind.Show, dialog));
+				}
+			}
+
 			return operations;
 		}
 
@@ -99,14 +115,14 @@ namespace Xmf2.NavigationGraph.Droid
 			return operations;
 		}
 
-		private static FragmentOperationKind Reveal<TFragment>(TFragment top, Func<TFragment, bool> isManaged, Func<TFragment, bool> isDisposed)
+		private static FragmentOperationKind Reveal<TFragment>(TFragment top, Func<TFragment, bool> isManaged, Func<TFragment, bool> isDestroyed)
 		{
 			if (isManaged(top))
 			{
 				return FragmentOperationKind.Attach;
 			}
 
-			return isDisposed(top) ? FragmentOperationKind.Recreate : FragmentOperationKind.Replace;
+			return isDestroyed(top) ? FragmentOperationKind.Recreate : FragmentOperationKind.Replace;
 		}
 
 		private static TFragment LastManaged<TFragment>(IReadOnlyList<TFragment> kept, int count, Func<TFragment, bool> isManaged) where TFragment : class

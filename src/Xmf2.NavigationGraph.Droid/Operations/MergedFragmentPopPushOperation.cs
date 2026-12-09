@@ -30,6 +30,7 @@ namespace Xmf2.NavigationGraph.Droid.Operations
 			else
 			{
 				HostStack.FragmentState.DeferPops(FragmentStacksToPop);
+				HostStack.FragmentState.DeferPushes(FragmentStacksToPush);
 			}
 		}
 	}

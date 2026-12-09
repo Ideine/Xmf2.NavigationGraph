@@ -321,8 +321,8 @@ public class FragmentBackStackTests
 		AssertBoundedToStack(host);
 	}
 
-	//the BaseFragment of the library does not dispose itself in OnDestroy: a destroyed fragment keeps its .NET peer, and its Java instance cannot be added again
-	[Fact(Skip = "R4 : Reveal only knows a disposed fragment (IsFragmentDisposed) and re-adds the destroyed instance with Replace")]
+	//the BaseFragment of the library does not dispose itself in OnDestroy, it tracks it: a destroyed fragment keeps its .NET peer, and its instance is never added again
+	[Fact]
 	public void B19_TopScreenLostByTheRecreatedActivity_IsCreatedAgainEvenIfItsFragmentWasNotDisposed()
 	{
 		FragmentHostModel host = new(disposesDestroyedFragments: false);

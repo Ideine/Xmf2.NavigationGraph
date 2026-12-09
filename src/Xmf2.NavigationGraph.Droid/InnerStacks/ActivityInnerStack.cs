@@ -9,6 +9,10 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 {
 	internal class ActivityInnerStack<TViewModel> : InnerStack<TViewModel> where TViewModel : IViewModel
 	{
+		internal static FragmentHostRegistry<ActivityInnerStack<TViewModel>> Registry { get; } = new();
+
+		public string HostKey { get; }
+
 		public bool ActivityIsOnlyAFragmentContainer { get; }
 
 		public Type ActivityType { get; }
@@ -24,6 +28,7 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 			ActivityType = activityType;
 			ActivityIsOnlyAFragmentContainer = activityIsOnlyAFragmentContainer;
 			ShouldClearHistory = shouldClearHistory;
+			HostKey = Registry.Register(this);
 		}
 
 		public override int Count
@@ -43,6 +48,7 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 		{
 			FragmentStack.Clear();
 			FragmentState.Clear();
+			Registry.Unregister(HostKey);
 			//TODO: do we really want to finish the activity if it's the last one of the app ?
 			return new ActivityPopOperation<TViewModel>(this);
 		}

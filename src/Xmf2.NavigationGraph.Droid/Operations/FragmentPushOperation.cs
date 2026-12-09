@@ -24,6 +24,10 @@ namespace Xmf2.NavigationGraph.Droid.Operations
 			{
 				NavigationStack<TViewModel>.UpdateFragments(HostStack.NavigationStack, appCompatActivity, null, FragmentStacksToPush, activity as IFragmentActivity);
 			}
+			else
+			{
+				HostStack.FragmentState.DeferPushes(FragmentStacksToPush);
+			}
 		}
 	}
 }

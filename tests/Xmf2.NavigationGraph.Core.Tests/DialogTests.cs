@@ -85,8 +85,8 @@ public class DialogTests
 		AssertBoundedToStack(host);
 	}
 
-	//the dialog added after onSaveInstanceState is not in the saved state; the first back then closes a dialog nobody sees
-	[Fact(Skip = "R3 : Synchronize only puts back the FragmentInnerStack, a dialog lost by the recreated activity is never shown again")]
+	//the dialog added after onSaveInstanceState is not in the saved state: the recreated activity shows it again, as a new instance since the old one was destroyed
+	[Fact]
 	public void D6_DialogPushedAfterTheStateWasSaved_IsShownAgainWhenTheActivityIsRecreated()
 	{
 		FragmentHostModel host = new();
@@ -99,7 +99,7 @@ public class DialogTests
 		AssertBoundedToStack(host);
 	}
 
-	[Fact(Skip = "R2 : a dialog pushed while its host is not the current activity is dropped, and Synchronize never shows a dialog")]
+	[Fact]
 	public void D7_DialogPushedWhileAnotherActivityIsCurrent_IsShownWhenTheHostComesBack()
 	{
 		FragmentHostModel host = new();

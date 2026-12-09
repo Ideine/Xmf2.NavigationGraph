@@ -17,7 +17,7 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 
 		public string FragmentTag { get; }
 
-		public bool IsFragmentDisposed => Fragment.Handle == IntPtr.Zero;
+		public bool IsFragmentDestroyed => Fragment.IsDestroyed();
 
 		public FragmentInnerStack(NavigationStack<TViewModel> navigationStack, ActivityInnerStack<TViewModel> fragmentHost, Func<Fragment> creator, string screenRoute) : base(navigationStack)
 		{

@@ -6,7 +6,7 @@ using static Xmf2.NavigationGraph.Core.Tests.Helpers.HostAssertions;
 
 namespace Xmf2.NavigationGraph.Core.Tests;
 
-//an operation on the fragments of a host runs with the current activity: it applies only to the activity hosting them, found by the navigation key of its intent
+//an operation on the fragments of a host runs with the current activity: it applies only to the activity hosting them, found by the host key NavigationGraph puts in the intent of every activity it starts
 public class ActivityOverTheHostTests
 {
 	[Theory]
@@ -68,11 +68,11 @@ public class ActivityOverTheHostTests
 		AssertBoundedToStack(host);
 	}
 
-	//LoginActivity through AssociateActivity, or the launcher: an activity started without a pushed fragment has no navigation key
-	[Fact(Skip = "R1 : StateSaved does not find a host without navigation key, its removals since the last save are never forgotten")]
-	public void A5_HostWithoutNavigationKey_ForgetsItsRemovalsOnceItsStateIsSaved()
+	//LoginActivity through AssociateActivity: an activity started without a pushed fragment has no fragment start key in its intent, only its host key
+	[Fact]
+	public void A5_HostStartedWithoutAScreen_ForgetsItsRemovalsOnceItsStateIsSaved()
 	{
-		FragmentHostModel host = new(hostHasNavigationKey: false);
+		FragmentHostModel host = new(startedWithAScreen: false);
 		host.Navigate(0, "Home");
 		for (int i = 0 ; i < 10 ; i++)
 		{
@@ -85,10 +85,10 @@ public class ActivityOverTheHostTests
 		Assert.Empty(host.State.RemovedSinceSave);
 	}
 
-	[Fact(Skip = "R1 : Synchronize does not find a host without navigation key, its deferred pops are never applied")]
-	public void A6_ScreenClosedFromAnActivityOverAHostWithoutNavigationKey_IsRemovedWhenTheHostComesBack()
+	[Fact]
+	public void A6_ScreenClosedFromAnActivityOverAHostStartedWithoutAScreen_IsRemovedWhenTheHostComesBack()
 	{
-		FragmentHostModel host = new(hostHasNavigationKey: false);
+		FragmentHostModel host = new(startedWithAScreen: false);
 		host.Navigate(0, "Home", "Liste");
 		host.PushActivity(typeof(OtherActivity));
 		host.NavigateFromTheCurrentActivity(1);
@@ -98,7 +98,8 @@ public class ActivityOverTheHostTests
 		AssertBoundedToStack(host);
 	}
 
-	[Fact(Skip = "R1 : without navigation key, Hosts falls back on the type and applies the pop to another activity of the host's type")]
+	//an activity of the host's type started outside NavigationGraph has no host key: the type no longer designates the host
+	[Fact]
 	public void A7_ScreenClosedFromAnotherActivityOfTheHostType_IsNotAppliedToThatActivity()
 	{
 		FragmentHostModel host = new();
@@ -113,7 +114,7 @@ public class ActivityOverTheHostTests
 	}
 
 	//an activity over the host that does not stop it (translucent): the host only resumes, it is not restarted
-	[Fact(Skip = "R2 : a push aimed at a host that is not the current activity is dropped, and only OnRestart puts the host back in line")]
+	[Fact]
 	public void A8_ScreenPushedWhileAnActivityThatDoesNotStopTheHostIsCurrent_IsAddedWhenTheHostComesBack()
 	{
 		FragmentHostModel host = new();
@@ -127,7 +128,7 @@ public class ActivityOverTheHostTests
 	}
 
 	//between StartActivity and the host's OnCreate, the current activity is still the one that started it
-	[Fact(Skip = "R2 : a push arrived before the host's first OnCreate is dropped, the host only shows the screens of its intent")]
+	[Fact]
 	public void A9_ScreenPushedBeforeTheHostIsCreated_IsDisplayedOnceItIsCreated()
 	{
 		FragmentHostModel host = FragmentHostModel.StartedFromAnotherActivity("Home");
@@ -136,5 +137,25 @@ public class ActivityOverTheHostTests
 		host.CreateHost();
 
 		AssertBoundedToStack(host);
+	}
+
+	[Fact]
+	public void A10_TwoHostsOfTheSameType_AreToldApartByTheirKey_AndAClosedHostIsForgotten()
+	{
+		FragmentHostRegistry<object> registry = new();
+		object first = new();
+		object second = new();
+		string firstKey = registry.Register(first);
+		string secondKey = registry.Register(second);
+
+		Assert.True(registry.Hosts(firstKey, first));
+		Assert.False(registry.Hosts(secondKey, first));
+		Assert.False(registry.Hosts(null, first));
+
+		registry.Unregister(firstKey);
+
+		Assert.Null(registry.Find(firstKey));
+		Assert.Same(second, registry.Find(secondKey));
+		Assert.Equal(1, registry.Count);
 	}
 }
