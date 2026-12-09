@@ -29,7 +29,7 @@ namespace Xmf2.NavigationGraph.Droid.Operations
 			}
 			else
 			{
-				HostStack.DeferredPops.AddRange(FragmentStacksToPop);
+				HostStack.FragmentState.DeferPops(FragmentStacksToPop);
 			}
 		}
 	}

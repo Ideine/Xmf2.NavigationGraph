@@ -402,7 +402,7 @@ namespace Xmf2.NavigationGraph.Droid
 					{
 						case FragmentOperationKind.Remove:
 							transaction = transaction.Remove(Resolve(fragmentManager, fragmentStack));
-							fragmentStack.FragmentHost.RemovedSinceSave.Add(fragmentStack);
+							fragmentStack.FragmentHost.FragmentState.Removed(fragmentStack);
 							break;
 						case FragmentOperationKind.Detach:
 							transaction = transaction.Detach(Resolve(fragmentManager, fragmentStack));
@@ -432,9 +432,7 @@ namespace Xmf2.NavigationGraph.Droid
 				return;
 			}
 
-			List<IFragmentInnerStack> popped = host.DeferredPops.Concat(host.RemovedSinceSave).ToList();
-			host.DeferredPops.Clear();
-			host.RemovedSinceSave.Clear();
+			List<IFragmentInnerStack> popped = host.FragmentState.TakePopped();
 
 			FragmentManager fragmentManager = activity.SupportFragmentManager;
 			foreach (DialogFragmentInnerStack<TViewModel> dialogFragmentInnerStack in popped.OfType<DialogFragmentInnerStack<TViewModel>>())
@@ -449,8 +447,7 @@ namespace Xmf2.NavigationGraph.Droid
 
 		internal static bool Hosts(Android.App.Activity activity, ActivityInnerStack<TViewModel> host)
 		{
-			ActivityInnerStack<TViewModel> activityHost = HostOf(activity);
-			return activityHost != null ? activityHost == host : activity.GetType() == host.ActivityType;
+			return FragmentHostRouting.Hosts(HostOf(activity), activity.GetType(), host, host.ActivityType);
 		}
 
 		private static ActivityInnerStack<TViewModel> HostOf(Android.App.Activity activity)
@@ -469,13 +466,13 @@ namespace Xmf2.NavigationGraph.Droid
 			if (IsManagedBy(fragmentManager, dialogFragmentInnerStack))
 			{
 				((DialogFragment)Resolve(fragmentManager, dialogFragmentInnerStack)).DismissAllowingStateLoss();
-				dialogFragmentInnerStack.FragmentHost.RemovedSinceSave.Add(dialogFragmentInnerStack);
+				dialogFragmentInnerStack.FragmentHost.FragmentState.Removed(dialogFragmentInnerStack);
 			}
 		}
 
 		internal static void StateSaved(Android.App.Activity activity)
 		{
-			HostOf(activity)?.RemovedSinceSave.Clear();
+			HostOf(activity)?.FragmentState.StateSaved();
 		}
 
 		private static Fragment Resolve(FragmentManager fragmentManager, IFragmentInnerStack fragmentStack)

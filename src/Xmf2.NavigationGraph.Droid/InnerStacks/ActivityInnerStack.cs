@@ -17,9 +17,7 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 
 		public List<InnerStack<TViewModel>> FragmentStack { get; } = new();
 
-		public List<IFragmentInnerStack> DeferredPops { get; } = new();
-
-		public List<IFragmentInnerStack> RemovedSinceSave { get; } = new();
+		public FragmentHostState<IFragmentInnerStack> FragmentState { get; } = new();
 
 		public ActivityInnerStack(NavigationStack<TViewModel> navigationStack, Type activityType, bool activityIsOnlyAFragmentContainer, bool shouldClearHistory) : base(navigationStack)
 		{
@@ -44,8 +42,7 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 		public override PopOperation AsPopOperation()
 		{
 			FragmentStack.Clear();
-			DeferredPops.Clear();
-			RemovedSinceSave.Clear();
+			FragmentState.Clear();
 			//TODO: do we really want to finish the activity if it's the last one of the app ?
 			return new ActivityPopOperation<TViewModel>(this);
 		}
