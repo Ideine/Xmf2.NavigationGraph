@@ -8,17 +8,40 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 {
 	internal class FragmentInnerStack<TViewModel> : InnerStack<TViewModel>, IFragmentInnerStack where TViewModel : IViewModel
 	{
+		private readonly Func<Fragment> _creator;
+		private readonly string _screenRoute;
+
 		public ActivityInnerStack<TViewModel> FragmentHost { get; }
 
 		public Fragment Fragment { get; internal set; }
 
 		public string FragmentTag { get; }
 
-		public FragmentInnerStack(NavigationStack<TViewModel> navigationStack, ActivityInnerStack<TViewModel> fragmentHost, Fragment fragment) : base(navigationStack)
+		public bool IsFragmentDestroyed => Fragment.IsDestroyed();
+
+		public FragmentInnerStack(NavigationStack<TViewModel> navigationStack, ActivityInnerStack<TViewModel> fragmentHost, Func<Fragment> creator, string screenRoute) : base(navigationStack)
 		{
 			FragmentHost = fragmentHost;
-			Fragment = fragment;
+			_creator = creator;
+			_screenRoute = screenRoute;
+			Fragment = CreateFragment();
 			FragmentTag = $"{Fragment.GetType().Name}+{Guid.NewGuid():N}";
+		}
+
+		public void RecreateFragment()
+		{
+			Fragment = CreateFragment();
+		}
+
+		private Fragment CreateFragment()
+		{
+			Fragment fragment = _creator();
+			if (fragment is IScreenView screenView)
+			{
+				screenView.ScreenRoute = _screenRoute;
+			}
+
+			return fragment;
 		}
 
 		public override int Count => 1;

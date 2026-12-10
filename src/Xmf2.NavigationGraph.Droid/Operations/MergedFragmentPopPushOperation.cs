@@ -23,9 +23,14 @@ namespace Xmf2.NavigationGraph.Droid.Operations
 
 		public override void Execute(Activity activity)
 		{
-			if (activity is AppCompatActivity appCompatActivity)
+			if (activity is AppCompatActivity appCompatActivity && NavigationStack<TViewModel>.Hosts(activity, HostStack))
 			{
 				NavigationStack<TViewModel>.UpdateFragments(HostStack.NavigationStack, appCompatActivity, FragmentStacksToPop, FragmentStacksToPush, activity as IFragmentActivity);
+			}
+			else
+			{
+				HostStack.FragmentState.DeferPops(FragmentStacksToPop);
+				HostStack.FragmentState.DeferPushes(FragmentStacksToPush);
 			}
 		}
 	}

@@ -18,6 +18,7 @@
 
     <ItemGroup>
         <Compile Include="..\..\src\Xmf2.NavigationGraph.Droid\FragmentTransactionPlanner.cs" Link="Droid\FragmentTransactionPlanner.cs" />
+        <Compile Include="..\..\src\Xmf2.NavigationGraph.Droid\FragmentHostState.cs" Link="Droid\FragmentHostState.cs" />
     </ItemGroup>
 
 </Project>

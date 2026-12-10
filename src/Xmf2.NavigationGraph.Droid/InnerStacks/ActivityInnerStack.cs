@@ -2,12 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xmf2.NavigationGraph.Core.Interfaces;
+using Xmf2.NavigationGraph.Droid.Interfaces;
 using Xmf2.NavigationGraph.Droid.Operations;
 
 namespace Xmf2.NavigationGraph.Droid.InnerStacks
 {
 	internal class ActivityInnerStack<TViewModel> : InnerStack<TViewModel> where TViewModel : IViewModel
 	{
+		internal static FragmentHostRegistry<ActivityInnerStack<TViewModel>> Registry { get; } = new();
+
+		public string HostKey { get; }
+
 		public bool ActivityIsOnlyAFragmentContainer { get; }
 
 		public Type ActivityType { get; }
@@ -16,11 +21,14 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 
 		public List<InnerStack<TViewModel>> FragmentStack { get; } = new();
 
+		public FragmentHostState<IFragmentInnerStack> FragmentState { get; } = new();
+
 		public ActivityInnerStack(NavigationStack<TViewModel> navigationStack, Type activityType, bool activityIsOnlyAFragmentContainer, bool shouldClearHistory) : base(navigationStack)
 		{
 			ActivityType = activityType;
 			ActivityIsOnlyAFragmentContainer = activityIsOnlyAFragmentContainer;
 			ShouldClearHistory = shouldClearHistory;
+			HostKey = Registry.Register(this);
 		}
 
 		public override int Count
@@ -39,6 +47,8 @@ namespace Xmf2.NavigationGraph.Droid.InnerStacks
 		public override PopOperation AsPopOperation()
 		{
 			FragmentStack.Clear();
+			FragmentState.Clear();
+			Registry.Unregister(HostKey);
 			//TODO: do we really want to finish the activity if it's the last one of the app ?
 			return new ActivityPopOperation<TViewModel>(this);
 		}

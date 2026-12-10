@@ -29,12 +29,31 @@ namespace Xmf2.NavigationGraph.Droid.Bases
 					deferredNavigationAction.Execute(this);
 				}
 			}
+			else
+			{
+				NavigationStack<TViewModel>.Synchronize(this, recreated: true);
+			}
+		}
+
+		//runs before onStart executes the pending transactions: the host is put back in line with its stack before it is displayed again
+		protected override void OnRestart()
+		{
+			base.OnRestart();
+			NavigationStack<TViewModel>.Synchronize(this, recreated: false);
+		}
+
+		//an activity that does not stop its host (translucent), or the host started while a push was on its way, only resumes it
+		protected override void OnResume()
+		{
+			base.OnResume();
+			NavigationStack<TViewModel>.SynchronizeIfDeferred(this);
 		}
 
 		protected override void OnSaveInstanceState(Bundle outState)
 		{
 			outState.PutBoolean(SAVE, true);
 			base.OnSaveInstanceState(outState);
+			NavigationStack<TViewModel>.StateSaved(this);
 		}
 	}
 }

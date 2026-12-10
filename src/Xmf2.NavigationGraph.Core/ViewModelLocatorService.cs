@@ -24,7 +24,7 @@ namespace Xmf2.NavigationGraph.Core
 
 		public TViewModel GetViewModel(string route)
 		{
-			return _locator.TryGetValue(route, out TViewModel vm) ? vm : default;
+			return route != null && _locator.TryGetValue(route, out TViewModel vm) ? vm : default;
 		}
 	}
 }
